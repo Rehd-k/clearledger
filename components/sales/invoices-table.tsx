@@ -1,0 +1,134 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  columnFilteringFeature,
+  createColumnHelper,
+  createFilteredRowModel,
+  filterFn_includesString,
+  globalFilteringFeature,
+  tableFeatures,
+  useTable,
+} from "@tanstack/react-table";
+
+import { searchFieldClassName } from "@/components/master-data/field-styles";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import type { InvoiceDto } from "@/lib/services/invoiceService";
+
+const features = tableFeatures({
+  columnFilteringFeature,
+  globalFilteringFeature,
+  filteredRowModel: createFilteredRowModel(),
+  filterFns: { includesString: filterFn_includesString },
+});
+
+const columnHelper = createColumnHelper<typeof features, InvoiceDto>();
+
+export function InvoicesTable({ invoices }: { invoices: InvoiceDto[] }) {
+  const [globalFilter, setGlobalFilter] = useState("");
+  const columns = useMemo(
+    () =>
+      columnHelper.columns([
+        columnHelper.accessor("invoiceNumber", {
+          header: "Number",
+          cell: ({ row }) => (
+            <a
+              className="font-medium underline-offset-2 hover:underline"
+              href={`/api/pdf/invoice/${row.original.id}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {row.original.invoiceNumber}
+            </a>
+          ),
+        }),
+        columnHelper.accessor("contactName", { header: "Customer" }),
+        columnHelper.accessor("issueDate", { header: "Issued" }),
+        columnHelper.accessor("dueDate", { header: "Due" }),
+        columnHelper.accessor("status", {
+          header: "Status",
+          cell: ({ getValue }) => <Badge variant="secondary">{getValue()}</Badge>,
+        }),
+        columnHelper.accessor("total", {
+          header: "Total",
+          cell: ({ getValue }) => <span className="tabular-nums">{getValue()}</span>,
+        }),
+        columnHelper.accessor("balanceDue", {
+          header: "Balance",
+          cell: ({ getValue }) => <span className="tabular-nums">{getValue()}</span>,
+        }),
+        columnHelper.accessor("daysOutstanding", { header: "Days" }),
+        columnHelper.accessor("journalEntryNumber", {
+          header: "JE",
+          cell: ({ getValue }) => getValue() || "—",
+        }),
+      ]),
+    [],
+  );
+
+  const table = useTable({
+    features,
+    data: invoices,
+    columns,
+    state: { globalFilter },
+    onGlobalFilterChange: setGlobalFilter,
+    getRowId: (row) => row.id,
+    globalFilterFn: "includesString",
+  });
+
+  return (
+    <div className="space-y-3">
+      <input
+        type="search"
+        value={globalFilter}
+        onChange={(event) => setGlobalFilter(event.target.value)}
+        placeholder="Search invoices…"
+        className={searchFieldClassName}
+      />
+      <div className="overflow-x-auto rounded-lg border">
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map((hg) => (
+              <TableRow key={hg.id}>
+                {hg.headers.map((header) => (
+                  <TableHead key={header.id}>
+                    {header.isPlaceholder ? null : (
+                      <table.FlexRender header={header} />
+                    )}
+                  </TableHead>
+                ))}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {table.getRowModel().rows.length ? (
+              table.getRowModel().rows.map((row) => (
+                <TableRow key={row.id}>
+                  {row.getAllCells().map((cell) => (
+                    <TableCell key={cell.id}>
+                      <table.FlexRender cell={cell} />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            ) : (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="h-20 text-center text-muted-foreground">
+                  No invoices yet.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}

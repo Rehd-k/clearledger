@@ -1,0 +1,244 @@
+import "server-only";
+
+import type { ServiceContext } from "@/lib/auth/session";
+import { prisma } from "@/lib/db/prisma";
+import type { Prisma } from "@/lib/generated/prisma/client";
+import type { PeriodStatus } from "@/lib/generated/prisma/enums";
+import { auditService } from "@/lib/services/auditService";
+
+type DbClient = Prisma.TransactionClient | typeof prisma;
+
+function startOfUtcDay(date: Date): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function addMonthsUtc(date: Date, months: number): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, date.getUTCDate()));
+}
+
+function lastDayOfMonthUtc(year: number, monthIndex: number): Date {
+  // day 0 of next month = last day of monthIndex
+  return new Date(Date.UTC(year, monthIndex + 1, 0));
+}
+
+/** Allowed manual transitions. LOCKED is terminal (year-end close sets it). */
+const ALLOWED_TRANSITIONS: Record<PeriodStatus, PeriodStatus[]> = {
+  OPEN: ["SOFT_CLOSED", "LOCKED"],
+  SOFT_CLOSED: ["OPEN", "LOCKED"],
+  LOCKED: [],
+};
+
+/**
+ * Ensures a fiscal year covering `asOf` exists with 12 OPEN monthly periods.
+ * Uses organization.fiscalYearStartMonth.
+ */
+export async function ensureFiscalCalendar(
+  organizationId: string,
+  asOf: Date = new Date(),
+  tx: DbClient = prisma,
+) {
+  const org = await tx.organization.findUniqueOrThrow({
+    where: { id: organizationId },
+    select: { fiscalYearStartMonth: true, baseCurrency: true },
+  });
+
+  const asOfDay = startOfUtcDay(asOf);
+  const fyStartMonth = org.fiscalYearStartMonth; // 1-12
+  const asOfMonth = asOfDay.getUTCMonth() + 1;
+  const asOfYear = asOfDay.getUTCFullYear();
+
+  // Fiscal year label year = calendar year of the FY start that contains asOf
+  let fyStartYear = asOfYear;
+  if (asOfMonth < fyStartMonth) {
+    fyStartYear = asOfYear - 1;
+  }
+
+  const fyStart = new Date(Date.UTC(fyStartYear, fyStartMonth - 1, 1));
+  // FY ending = last day of the month before next FY start
+  const fyEndFixed =
+    fyStartMonth === 1
+      ? lastDayOfMonthUtc(fyStartYear, 11)
+      : lastDayOfMonthUtc(fyStartYear + 1, fyStartMonth - 2);
+
+  const name = `FY ${fyStartYear}`;
+
+  let fiscalYear = await tx.fiscalYear.findUnique({
+    where: {
+      organizationId_name: { organizationId, name },
+    },
+  });
+
+  if (!fiscalYear) {
+    fiscalYear = await tx.fiscalYear.create({
+      data: {
+        organizationId,
+        name,
+        startDate: fyStart,
+        endDate: fyEndFixed,
+        isClosed: false,
+      },
+    });
+  }
+
+  if (!fiscalYear.isClosed) {
+    const expected = Array.from({ length: 12 }, (_, i) => {
+      const periodStart = addMonthsUtc(fyStart, i);
+      const periodEnd = lastDayOfMonthUtc(
+        periodStart.getUTCFullYear(),
+        periodStart.getUTCMonth(),
+      );
+      return {
+        periodNumber: i + 1,
+        name: `${periodStart.getUTCFullYear()}-${String(periodStart.getUTCMonth() + 1).padStart(2, "0")}`,
+        startDate: periodStart,
+        endDate: periodEnd,
+      };
+    });
+
+    const ignoreUnique = (error: unknown) => {
+      const code =
+        error && typeof error === "object" && "code" in error
+          ? String(error.code)
+          : "";
+      if (code !== "P2002") throw error;
+    };
+
+    // A misnumbered month (for example December stored as period 1) must not
+    // block creating the missing month that owns that number.
+    for (const period of expected) {
+      const named = await tx.accountingPeriod.findFirst({
+        where: {
+          organizationId,
+          fiscalYearId: fiscalYear.id,
+          name: period.name,
+        },
+        select: { id: true, periodNumber: true },
+      });
+      if (!named || named.periodNumber === period.periodNumber) continue;
+
+      const occupant = await tx.accountingPeriod.findFirst({
+        where: {
+          organizationId,
+          fiscalYearId: fiscalYear.id,
+          periodNumber: period.periodNumber,
+        },
+        select: { id: true },
+      });
+      if (occupant) continue;
+
+      try {
+        await tx.accountingPeriod.update({
+          where: { id: named.id },
+          data: { periodNumber: period.periodNumber },
+        });
+      } catch (error) {
+        ignoreUnique(error);
+      }
+    }
+
+    for (const period of expected) {
+      const existing = await tx.accountingPeriod.findFirst({
+        where: {
+          organizationId,
+          fiscalYearId: fiscalYear.id,
+          OR: [{ name: period.name }, { periodNumber: period.periodNumber }],
+        },
+        select: { id: true },
+      });
+      if (existing) continue;
+
+      try {
+        await tx.accountingPeriod.create({
+          data: {
+            organizationId,
+            fiscalYearId: fiscalYear.id,
+            name: period.name,
+            periodNumber: period.periodNumber,
+            startDate: period.startDate,
+            endDate: period.endDate,
+            status: "OPEN",
+          },
+        });
+      } catch (error) {
+        ignoreUnique(error);
+      }
+    }
+  }
+
+  return fiscalYear;
+}
+
+export async function findPeriodForDate(
+  organizationId: string,
+  entryDate: Date,
+  tx: DbClient = prisma,
+) {
+  await ensureFiscalCalendar(organizationId, entryDate, tx);
+  const day = startOfUtcDay(entryDate);
+
+  return tx.accountingPeriod.findFirst({
+    where: {
+      organizationId,
+      startDate: { lte: day },
+      endDate: { gte: day },
+    },
+    include: { fiscalYear: true },
+  });
+}
+
+export async function listOpenPeriods(organizationId: string) {
+  await ensureFiscalCalendar(organizationId);
+  return prisma.accountingPeriod.findMany({
+    where: { organizationId },
+    include: { fiscalYear: true },
+    orderBy: [{ startDate: "asc" }],
+  });
+}
+
+export async function setPeriodStatus(
+  ctx: ServiceContext,
+  input: { periodId: string; status: PeriodStatus },
+) {
+  return prisma.$transaction(async (tx) => {
+    const period = await tx.accountingPeriod.findFirst({
+      where: { id: input.periodId, organizationId: ctx.organizationId },
+      include: { fiscalYear: true },
+    });
+    if (!period) {
+      throw new Error("PERIOD_NOT_FOUND");
+    }
+
+    if (period.fiscalYear.isClosed) {
+      throw new Error("FISCAL_YEAR_CLOSED");
+    }
+
+    if (period.status === input.status) {
+      return period;
+    }
+
+    const allowed = ALLOWED_TRANSITIONS[period.status] ?? [];
+    if (!allowed.includes(input.status)) {
+      throw new Error("PERIOD_TRANSITION_INVALID");
+    }
+
+    const updated = await tx.accountingPeriod.update({
+      where: { id: period.id },
+      data: { status: input.status },
+    });
+
+    await auditService.log(
+      {
+        organizationId: ctx.organizationId,
+        actorUserId: ctx.userId,
+        action: "period.status_change",
+        entityType: "AccountingPeriod",
+        entityId: period.id,
+        beforeState: { status: period.status },
+        afterState: { status: updated.status, name: period.name },
+      },
+      tx,
+    );
+
+    return updated;
+  });
+}

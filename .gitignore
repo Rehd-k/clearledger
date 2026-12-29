@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local tooling
+.claude/
+.devin/
+
+# uploaded expense receipts / memos
+/storage/
+
+/lib/generated/prisma

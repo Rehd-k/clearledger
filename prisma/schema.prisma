@@ -1,0 +1,1030 @@
+// ClearLedger — Prisma schema
+// Stage 0: datasource + client
+// Stage 1: Organization, User, Role (minimal), Membership, AuditLog
+// Stage 2: Role permissions expanded in app code (system roles)
+// Stage 3: Account (hierarchical Chart of Accounts)
+// Stage 4: FiscalYear, AccountingPeriod, DocumentSequence, JournalEntry, JournalLine
+// Stage 5: TaxRate, Contact, CatalogItem
+// Stage 6: Invoice, CreditNote, VendorBill, PaymentTransaction, PaymentAllocation
+// Stage 7: BankAccount, BankReconciliation, BankStatementLine (+ JournalLine recon lock)
+// Stage 8: SavedCanvasView, CanvasNodeState, CanvasEdge (layout only — nest via Account.parentId)
+// Stage 9: Employee, PayComponent, PayRun, Payslip, PayslipLine (role-isolated; summarised GL only)
+// Stage 11: JournalEntry.isClosingEntry for year-end close (P&L reports exclude these)
+// Stage 12: JournalLine.entryDate denormalized + composite ledger indexes
+// Later stages append models only — do not rebuild this file from scratch.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ViewMode {
+  CANVAS
+  TABLE
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum AccountCategory {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum PeriodStatus {
+  OPEN
+  SOFT_CLOSED
+  LOCKED
+}
+
+enum JournalStatus {
+  DRAFT
+  POSTED
+  VOIDED
+}
+
+enum TaxType {
+  VAT
+  WHT
+  OTHER
+}
+
+enum ContactType {
+  CUSTOMER
+  VENDOR
+  BOTH
+}
+
+enum CatalogItemType {
+  PRODUCT
+  SERVICE
+}
+
+enum ArDocumentStatus {
+  DRAFT
+  ISSUED
+  PARTIAL
+  PAID
+  VOIDED
+}
+
+enum PaymentDirection {
+  RECEIPT
+  DISBURSEMENT
+}
+
+enum ExpenseAttachmentKind {
+  RECEIPT
+  MEMO
+}
+
+enum BankReconciliationStatus {
+  OPEN
+  COMPLETED
+}
+
+enum BankStatementLineStatus {
+  UNMATCHED
+  MATCHED
+  IGNORED
+}
+
+enum CanvasPreset {
+  COA_TREE
+  CASH_FLOW
+}
+
+enum CanvasEdgeKind {
+  HIERARCHY
+  CASH_FLOW
+  CUSTOM_ALLOCATION
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  TERMINATED
+}
+
+enum PayComponentKind {
+  EARNING
+  DEDUCTION
+  EMPLOYER_CONTRIBUTION
+}
+
+enum PayRunStatus {
+  DRAFT
+  CALCULATED
+  POSTED
+  VOIDED
+}
+
+enum PayslipStatus {
+  DRAFT
+  FINALISED
+}
+
+model Organization {
+  id                   String   @id @default(cuid())
+  name                 String
+  legalName            String?
+  taxRegistrationNo    String?
+  baseCurrency         String   @default("NGN")
+  fiscalYearStartMonth Int      @default(1)
+  address              String?
+  logoUrl              String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  memberships         Membership[]
+  roles               Role[]
+  auditLogs           AuditLog[]
+  accounts            Account[]
+  fiscalYears         FiscalYear[]
+  accountingPeriods   AccountingPeriod[]
+  documentSequences   DocumentSequence[]
+  journalEntries      JournalEntry[]
+  journalLines        JournalLine[]
+  taxRates            TaxRate[]
+  contacts            Contact[]
+  catalogItems        CatalogItem[]
+  invoices            Invoice[]
+  invoiceLines        InvoiceLine[]
+  creditNotes         CreditNote[]
+  vendorBills         VendorBill[]
+  vendorBillLines     VendorBillLine[]
+  paymentTransactions PaymentTransaction[]
+  paymentAllocations  PaymentAllocation[]
+  bankAccounts        BankAccount[]
+  bankReconciliations BankReconciliation[]
+  bankStatementLines  BankStatementLine[]
+  savedCanvasViews    SavedCanvasView[]
+  canvasNodeStates    CanvasNodeState[]
+  canvasEdges         CanvasEdge[]
+  employees           Employee[]
+  payComponents       PayComponent[]
+  payRuns             PayRun[]
+  payslips            Payslip[]
+  payslipLines        PayslipLine[]
+  expenseAttachments  ExpenseAttachment[]
+}
+
+/// Hierarchical Chart of Accounts. Balances = aggregates of posted JournalLine (Stage 4+).
+/// No mutable balance column — Zero Direct Balance Mutation invariant.
+model Account {
+  id                 String          @id @default(cuid())
+  organizationId     String
+  code               String
+  name               String
+  description        String?
+  category           AccountCategory
+  subCategory        String?
+  normalBalance      NormalBalance
+  parentId           String?
+  depth              Int             @default(0)
+  isSystemAccount    Boolean         @default(false)
+  allowDirectPosting Boolean         @default(true)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  parent       Account?      @relation("AccountHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children     Account[]     @relation("AccountHierarchy")
+  journalLines JournalLine[]
+
+  taxPayableRates       TaxRate[]            @relation("TaxPayableAccount")
+  taxReceivableRates    TaxRate[]            @relation("TaxReceivableAccount")
+  contactArDefaults     Contact[]            @relation("ContactArAccount")
+  contactApDefaults     Contact[]            @relation("ContactApAccount")
+  catalogIncomeItems    CatalogItem[]        @relation("CatalogIncomeAccount")
+  catalogExpenseItems   CatalogItem[]        @relation("CatalogExpenseAccount")
+  invoiceArAccounts     Invoice[]            @relation("InvoiceArAccount")
+  invoiceLineIncome     InvoiceLine[]        @relation("InvoiceLineIncome")
+  creditNoteArAccounts  CreditNote[]         @relation("CreditNoteArAccount")
+  vendorBillApAccounts  VendorBill[]         @relation("VendorBillApAccount")
+  vendorBillLineExpense VendorBillLine[]     @relation("VendorBillLineExpense")
+  paymentBankAccounts   PaymentTransaction[] @relation("PaymentBankAccount")
+  bankAccount           BankAccount?
+  canvasNodeStates      CanvasNodeState[]
+  canvasEdgesAsSource   CanvasEdge[]         @relation("CanvasEdgeSource")
+  canvasEdgesAsTarget   CanvasEdge[]         @relation("CanvasEdgeTarget")
+  payComponents         PayComponent[]
+  payRunsWageExpense    PayRun[]             @relation("PayRunWageExpense")
+  payRunsTaxPayable     PayRun[]             @relation("PayRunTaxPayable")
+  payRunsPensionPayable PayRun[]             @relation("PayRunPensionPayable")
+  payRunsNetPayable     PayRun[]             @relation("PayRunNetPayable")
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@index([organizationId, parentId])
+  @@index([organizationId, category])
+}
+
+model FiscalYear {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  startDate      DateTime @db.Date
+  endDate        DateTime @db.Date
+  isClosed       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  periods      AccountingPeriod[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model AccountingPeriod {
+  id             String       @id @default(cuid())
+  organizationId String
+  fiscalYearId   String
+  name           String
+  periodNumber   Int
+  startDate      DateTime     @db.Date
+  endDate        DateTime     @db.Date
+  status         PeriodStatus @default(OPEN)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fiscalYear     FiscalYear     @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  journalEntries JournalEntry[]
+
+  @@unique([organizationId, fiscalYearId, periodNumber])
+  @@index([organizationId, status])
+  @@index([organizationId, startDate, endDate])
+}
+
+/// Sequential document numbers — lock with SELECT … FOR UPDATE when allocating.
+model DocumentSequence {
+  id             String   @id @default(cuid())
+  organizationId String
+  documentType   String
+  prefix         String
+  year           Int
+  nextNumber     Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, documentType, year])
+  @@index([organizationId])
+}
+
+model JournalEntry {
+  id              String        @id @default(cuid())
+  organizationId  String
+  periodId        String
+  entryNumber     String
+  entryDate       DateTime      @db.Date
+  description     String
+  status          JournalStatus @default(POSTED)
+  /// Year-end closing transfer to Retained Earnings — excluded from P&L reports.
+  isClosingEntry  Boolean       @default(false)
+  currency        String
+  exchangeRate    Decimal       @default(1) @db.Decimal(19, 8)
+  idempotencyKey  String?
+  postedAt        DateTime?
+  postedByUserId  String?
+  voidedAt        DateTime?
+  voidedByUserId  String?
+  /// Set on the original when voided — points at the reversing entry.
+  reversedEntryId String?       @unique
+  /// Set on the reversing entry — points at the voided original.
+  reversesEntryId String?       @unique
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  organization  Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  period        AccountingPeriod    @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  postedBy      User?               @relation("JournalPostedBy", fields: [postedByUserId], references: [id], onDelete: Restrict)
+  voidedBy      User?               @relation("JournalVoidedBy", fields: [voidedByUserId], references: [id], onDelete: Restrict)
+  lines         JournalLine[]
+  reversedEntry JournalEntry?       @relation("JournalReversal", fields: [reversedEntryId], references: [id], onDelete: Restrict)
+  originalEntry JournalEntry?       @relation("JournalReversal")
+  invoice       Invoice?
+  creditNote    CreditNote?
+  vendorBill    VendorBill?
+  payment       PaymentTransaction?
+  payRun        PayRun?
+
+  @@unique([organizationId, entryNumber])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, entryDate])
+  @@index([organizationId, status])
+  @@index([organizationId, status, entryDate])
+  @@index([periodId])
+}
+
+model JournalLine {
+  id             String    @id @default(cuid())
+  organizationId String
+  journalEntryId String
+  accountId      String
+  lineNumber     Int
+  description    String?
+  /// Denormalized from JournalEntry for ledger/balance indexes (Stage 12).
+  entryDate      DateTime  @db.Date
+  /// Source-currency amounts (same as base when single-currency).
+  debit          Decimal   @default(0) @db.Decimal(19, 4)
+  credit         Decimal   @default(0) @db.Decimal(19, 4)
+  baseDebit      Decimal   @default(0) @db.Decimal(19, 4)
+  baseCredit     Decimal   @default(0) @db.Decimal(19, 4)
+  currency       String
+  exchangeRate   Decimal   @default(1) @db.Decimal(19, 8)
+  /// Set when matched in a bank reconciliation — blocks casual void/edit.
+  reconciledAt   DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  journalEntry       JournalEntry       @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account            Account            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  bankStatementMatch BankStatementLine?
+
+  @@unique([journalEntryId, lineNumber])
+  @@index([organizationId, accountId])
+  @@index([organizationId, accountId, entryDate])
+  @@index([accountId])
+  @@index([journalEntryId])
+  @@index([organizationId, reconciledAt])
+  @@index([organizationId, entryDate])
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  name            String
+  passwordHash    String
+  defaultViewMode ViewMode @default(TABLE)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  memberships     Membership[]
+  auditLogs       AuditLog[]           @relation("AuditActor")
+  postedJournals  JournalEntry[]       @relation("JournalPostedBy")
+  voidedJournals  JournalEntry[]       @relation("JournalVoidedBy")
+  completedRecons BankReconciliation[] @relation("ReconCompletedBy")
+  postedPayRuns   PayRun[]             @relation("PayRunPostedBy")
+}
+
+/// Minimal in Stage 1 so CHIEF_ACCOUNTANT can be assigned.
+/// Stage 2 expands system roles + requirePermission engine + Team UI.
+model Role {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  isSystemRole   Boolean  @default(false)
+  permissions    String[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberships  Membership[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model Membership {
+  id             String           @id @default(cuid())
+  userId         String
+  organizationId String
+  roleId         String
+  status         MembershipStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+  @@index([roleId])
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  actorUserId    String
+  action         String
+  entityType     String
+  entityId       String
+  beforeState    Json?
+  afterState     Json?
+  ipAddress      String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor        User         @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([entityType, entityId])
+}
+
+/// VAT / WHT / other rates linked to Tax Payable (output) and Tax Receivable (input) GL accounts.
+model TaxRate {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  code                String
+  name                String
+  taxType             TaxType
+  ratePercent         Decimal  @db.Decimal(9, 4)
+  payableAccountId    String?
+  receivableAccountId String?
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payableAccount    Account?         @relation("TaxPayableAccount", fields: [payableAccountId], references: [id], onDelete: Restrict)
+  receivableAccount Account?         @relation("TaxReceivableAccount", fields: [receivableAccountId], references: [id], onDelete: Restrict)
+  catalogItems      CatalogItem[]
+  invoiceLines      InvoiceLine[]
+  vendorBillLines   VendorBillLine[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@index([organizationId, taxType])
+}
+
+/// Customer / vendor master — balances attributed per contact in Stage 6 (invoices/bills).
+model Contact {
+  id                 String      @id @default(cuid())
+  organizationId     String
+  code               String
+  name               String
+  contactType        ContactType
+  email              String?
+  phone              String?
+  billingAddress     String?
+  paymentTermsDays   Int         @default(30)
+  creditLimit        Decimal     @default(0) @db.Decimal(19, 4)
+  defaultArAccountId String?
+  defaultApAccountId String?
+  taxRegistrationNo  String?
+  isActive           Boolean     @default(true)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  organization     Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  defaultArAccount Account?             @relation("ContactArAccount", fields: [defaultArAccountId], references: [id], onDelete: Restrict)
+  defaultApAccount Account?             @relation("ContactApAccount", fields: [defaultApAccountId], references: [id], onDelete: Restrict)
+  invoices         Invoice[]
+  creditNotes      CreditNote[]
+  vendorBills      VendorBill[]
+  payments         PaymentTransaction[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@index([organizationId, contactType])
+  @@index([organizationId, name])
+}
+
+/// Sellable / purchasable items mapped to Income/Expense GL leaves + optional default tax.
+model CatalogItem {
+  id               String          @id @default(cuid())
+  organizationId   String
+  sku              String
+  name             String
+  description      String?
+  itemType         CatalogItemType
+  unitPrice        Decimal         @default(0) @db.Decimal(19, 4)
+  incomeAccountId  String?
+  expenseAccountId String?
+  defaultTaxRateId String?
+  isActive         Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  incomeAccount   Account?         @relation("CatalogIncomeAccount", fields: [incomeAccountId], references: [id], onDelete: Restrict)
+  expenseAccount  Account?         @relation("CatalogExpenseAccount", fields: [expenseAccountId], references: [id], onDelete: Restrict)
+  defaultTaxRate  TaxRate?         @relation(fields: [defaultTaxRateId], references: [id], onDelete: Restrict)
+  invoiceLines    InvoiceLine[]
+  vendorBillLines VendorBillLine[]
+
+  @@unique([organizationId, sku])
+  @@index([organizationId])
+  @@index([organizationId, name])
+}
+
+model Invoice {
+  id             String           @id @default(cuid())
+  organizationId String
+  contactId      String
+  invoiceNumber  String
+  issueDate      DateTime         @db.Date
+  dueDate        DateTime         @db.Date
+  status         ArDocumentStatus @default(ISSUED)
+  currency       String
+  subtotal       Decimal          @db.Decimal(19, 4)
+  taxTotal       Decimal          @db.Decimal(19, 4)
+  total          Decimal          @db.Decimal(19, 4)
+  amountPaid     Decimal          @default(0) @db.Decimal(19, 4)
+  balanceDue     Decimal          @db.Decimal(19, 4)
+  arAccountId    String
+  journalEntryId String?          @unique
+  notes          String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact             @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  arAccount    Account             @relation("InvoiceArAccount", fields: [arAccountId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry?       @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  lines        InvoiceLine[]
+  allocations  PaymentAllocation[]
+  creditNotes  CreditNote[]
+
+  @@unique([organizationId, invoiceNumber])
+  @@index([organizationId, status])
+  @@index([organizationId, contactId])
+  @@index([organizationId, issueDate])
+}
+
+model InvoiceLine {
+  id              String   @id @default(cuid())
+  organizationId  String
+  invoiceId       String
+  lineNumber      Int
+  catalogItemId   String?
+  description     String
+  quantity        Decimal  @db.Decimal(19, 4)
+  unitPrice       Decimal  @db.Decimal(19, 4)
+  taxRateId       String?
+  taxPercent      Decimal  @default(0) @db.Decimal(9, 4)
+  taxAmount       Decimal  @default(0) @db.Decimal(19, 4)
+  lineSubtotal    Decimal  @db.Decimal(19, 4)
+  lineTotal       Decimal  @db.Decimal(19, 4)
+  incomeAccountId String
+  createdAt       DateTime @default(now())
+
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoice       Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  catalogItem   CatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  taxRate       TaxRate?     @relation(fields: [taxRateId], references: [id], onDelete: Restrict)
+  incomeAccount Account      @relation("InvoiceLineIncome", fields: [incomeAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([invoiceId, lineNumber])
+  @@index([organizationId])
+  @@index([invoiceId])
+}
+
+model CreditNote {
+  id               String           @id @default(cuid())
+  organizationId   String
+  contactId        String
+  invoiceId        String?
+  creditNoteNumber String
+  issueDate        DateTime         @db.Date
+  status           ArDocumentStatus @default(ISSUED)
+  currency         String
+  subtotal         Decimal          @db.Decimal(19, 4)
+  taxTotal         Decimal          @db.Decimal(19, 4)
+  total            Decimal          @db.Decimal(19, 4)
+  arAccountId      String
+  journalEntryId   String?          @unique
+  reason           String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact       @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  arAccount    Account       @relation("CreditNoteArAccount", fields: [arAccountId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry? @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, creditNoteNumber])
+  @@index([organizationId, contactId])
+  @@index([organizationId, issueDate])
+}
+
+model VendorBill {
+  id             String           @id @default(cuid())
+  organizationId String
+  contactId      String
+  billNumber     String
+  billDate       DateTime         @db.Date
+  dueDate        DateTime         @db.Date
+  status         ArDocumentStatus @default(ISSUED)
+  currency       String
+  subtotal       Decimal          @db.Decimal(19, 4)
+  taxTotal       Decimal          @db.Decimal(19, 4)
+  total          Decimal          @db.Decimal(19, 4)
+  amountPaid     Decimal          @default(0) @db.Decimal(19, 4)
+  balanceDue     Decimal          @db.Decimal(19, 4)
+  apAccountId    String
+  journalEntryId String?          @unique
+  notes          String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact             @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  apAccount    Account             @relation("VendorBillApAccount", fields: [apAccountId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry?       @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  lines        VendorBillLine[]
+  allocations  PaymentAllocation[]
+  attachments  ExpenseAttachment[]
+
+  @@unique([organizationId, billNumber])
+  @@index([organizationId, status])
+  @@index([organizationId, contactId])
+  @@index([organizationId, billDate])
+}
+
+/// Scanned receipt or expense-memo image attached to a vendor bill.
+model ExpenseAttachment {
+  id             String                @id @default(cuid())
+  organizationId String
+  vendorBillId   String
+  kind           ExpenseAttachmentKind @default(RECEIPT)
+  fileName       String
+  mimeType       String
+  byteSize       Int
+  storageKey     String
+  createdAt      DateTime              @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vendorBill   VendorBill   @relation(fields: [vendorBillId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, vendorBillId])
+  @@index([vendorBillId])
+}
+
+model VendorBillLine {
+  id               String   @id @default(cuid())
+  organizationId   String
+  vendorBillId     String
+  lineNumber       Int
+  catalogItemId    String?
+  description      String
+  quantity         Decimal  @db.Decimal(19, 4)
+  unitPrice        Decimal  @db.Decimal(19, 4)
+  taxRateId        String?
+  taxPercent       Decimal  @default(0) @db.Decimal(9, 4)
+  taxAmount        Decimal  @default(0) @db.Decimal(19, 4)
+  lineSubtotal     Decimal  @db.Decimal(19, 4)
+  lineTotal        Decimal  @db.Decimal(19, 4)
+  expenseAccountId String
+  createdAt        DateTime @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vendorBill     VendorBill   @relation(fields: [vendorBillId], references: [id], onDelete: Cascade)
+  catalogItem    CatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  taxRate        TaxRate?     @relation(fields: [taxRateId], references: [id], onDelete: Restrict)
+  expenseAccount Account      @relation("VendorBillLineExpense", fields: [expenseAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([vendorBillId, lineNumber])
+  @@index([organizationId])
+  @@index([vendorBillId])
+}
+
+model PaymentTransaction {
+  id             String           @id @default(cuid())
+  organizationId String
+  contactId      String
+  paymentNumber  String
+  paymentDate    DateTime         @db.Date
+  direction      PaymentDirection
+  amount         Decimal          @db.Decimal(19, 4)
+  currency       String
+  bankAccountId  String
+  journalEntryId String?          @unique
+  reference      String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact             @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  bankAccount  Account             @relation("PaymentBankAccount", fields: [bankAccountId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry?       @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  allocations  PaymentAllocation[]
+
+  @@unique([organizationId, paymentNumber])
+  @@index([organizationId, direction])
+  @@index([organizationId, contactId])
+  @@index([organizationId, paymentDate])
+}
+
+model PaymentAllocation {
+  id                   String   @id @default(cuid())
+  organizationId       String
+  paymentTransactionId String
+  invoiceId            String?
+  vendorBillId         String?
+  amount               Decimal  @db.Decimal(19, 4)
+  createdAt            DateTime @default(now())
+
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  paymentTransaction PaymentTransaction @relation(fields: [paymentTransactionId], references: [id], onDelete: Cascade)
+  invoice            Invoice?           @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  vendorBill         VendorBill?        @relation(fields: [vendorBillId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([paymentTransactionId])
+  @@index([invoiceId])
+  @@index([vendorBillId])
+}
+
+/// 1-to-1 wrapper around a postable Cash/Bank ASSET GL account.
+model BankAccount {
+  id             String   @id @default(cuid())
+  organizationId String
+  glAccountId    String   @unique
+  name           String
+  bankName       String?
+  accountNumber  String?
+  currency       String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization    Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  glAccount       Account              @relation(fields: [glAccountId], references: [id], onDelete: Restrict)
+  reconciliations BankReconciliation[]
+  statementLines  BankStatementLine[]
+
+  @@index([organizationId])
+  @@index([organizationId, isActive])
+}
+
+model BankReconciliation {
+  id                String                   @id @default(cuid())
+  organizationId    String
+  bankAccountId     String
+  statementDate     DateTime                 @db.Date
+  startingBalance   Decimal                  @db.Decimal(19, 4)
+  endingBalance     Decimal                  @db.Decimal(19, 4)
+  status            BankReconciliationStatus @default(OPEN)
+  completedAt       DateTime?
+  completedByUserId String?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bankAccount    BankAccount         @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
+  completedBy    User?               @relation("ReconCompletedBy", fields: [completedByUserId], references: [id], onDelete: Restrict)
+  statementLines BankStatementLine[]
+
+  @@index([organizationId])
+  @@index([organizationId, bankAccountId])
+  @@index([organizationId, status])
+}
+
+model BankStatementLine {
+  id                   String                  @id @default(cuid())
+  organizationId       String
+  bankAccountId        String
+  reconciliationId     String?
+  transactionDate      DateTime                @db.Date
+  description          String
+  /// Signed amount: positive = deposit (GL debit), negative = withdrawal (GL credit).
+  amount               Decimal                 @db.Decimal(19, 4)
+  reference            String?
+  externalId           String?
+  status               BankStatementLineStatus @default(UNMATCHED)
+  matchedJournalLineId String?                 @unique
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bankAccount        BankAccount         @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  reconciliation     BankReconciliation? @relation(fields: [reconciliationId], references: [id], onDelete: SetNull)
+  matchedJournalLine JournalLine?        @relation(fields: [matchedJournalLineId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([organizationId, bankAccountId, status])
+  @@index([reconciliationId])
+  @@index([organizationId, transactionDate])
+}
+
+/// Named spatial workspace — layout metadata only (not financial truth).
+model SavedCanvasView {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  preset         CanvasPreset @default(COA_TREE)
+  isDefault      Boolean      @default(false)
+  viewportX      Float        @default(0)
+  viewportY      Float        @default(0)
+  viewportZoom   Float        @default(1)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  nodes        CanvasNodeState[]
+  edges        CanvasEdge[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@index([organizationId, preset])
+}
+
+model CanvasNodeState {
+  id             String   @id @default(cuid())
+  organizationId String
+  viewId         String
+  accountId      String
+  positionX      Float
+  positionY      Float
+  width          Float?
+  height         Float?
+  expanded       Boolean  @default(false)
+  zIndex         Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  view         SavedCanvasView @relation(fields: [viewId], references: [id], onDelete: Cascade)
+  account      Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([viewId, accountId])
+  @@index([organizationId])
+  @@index([viewId])
+  @@index([accountId])
+}
+
+model CanvasEdge {
+  id              String         @id @default(cuid())
+  organizationId  String
+  viewId          String
+  sourceAccountId String
+  targetAccountId String
+  kind            CanvasEdgeKind
+  label           String?
+  /// Hierarchy share % or cash-flow volume weight (exact Decimal).
+  weight          Decimal?       @db.Decimal(19, 4)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  organization  Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  view          SavedCanvasView @relation(fields: [viewId], references: [id], onDelete: Cascade)
+  sourceAccount Account         @relation("CanvasEdgeSource", fields: [sourceAccountId], references: [id], onDelete: Cascade)
+  targetAccount Account         @relation("CanvasEdgeTarget", fields: [targetAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([viewId, sourceAccountId, targetAccountId, kind])
+  @@index([organizationId])
+  @@index([viewId])
+}
+
+/// Payroll employee master — salary detail never appears on summarised GL viewers.
+model Employee {
+  id                 String         @id @default(cuid())
+  organizationId     String
+  employeeNumber     String
+  firstName          String
+  lastName           String
+  email              String?
+  hireDate           DateTime       @db.Date
+  terminationDate    DateTime?      @db.Date
+  status             EmployeeStatus @default(ACTIVE)
+  /// Monthly basic salary (exact Decimal).
+  basicSalary        Decimal        @db.Decimal(19, 4)
+  /// Employee income-tax withholding % of gross.
+  taxRatePercent     Decimal        @default(0) @db.Decimal(9, 4)
+  /// Employee pension contribution % of gross.
+  pensionRatePercent Decimal        @default(0) @db.Decimal(9, 4)
+  /// Optional employer pension contribution % of gross.
+  employerPensionPercent Decimal    @default(0) @db.Decimal(9, 4)
+  bankAccountHint    String?
+  notes              String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payslips     Payslip[]
+
+  @@unique([organizationId, employeeNumber])
+  @@index([organizationId])
+  @@index([organizationId, status])
+}
+
+/// Org-level pay component catalogue (BASIC / TAX / PENSION + custom).
+model PayComponent {
+  id             String           @id @default(cuid())
+  organizationId String
+  code           String
+  name           String
+  kind           PayComponentKind
+  isSystem       Boolean          @default(false)
+  isTaxable      Boolean          @default(true)
+  /// Optional GL mapping for custom components (system payroll uses PayRun GL accounts).
+  glAccountId    String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  glAccount    Account?      @relation(fields: [glAccountId], references: [id], onDelete: Restrict)
+  payslipLines PayslipLine[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@index([organizationId, kind])
+}
+
+model PayRun {
+  id                   String       @id @default(cuid())
+  organizationId       String
+  runNumber            String
+  periodStart          DateTime     @db.Date
+  periodEnd            DateTime     @db.Date
+  payDate              DateTime     @db.Date
+  status               PayRunStatus @default(DRAFT)
+  description          String?
+  currency             String
+  employeeCount        Int          @default(0)
+  grossTotal           Decimal      @default(0) @db.Decimal(19, 4)
+  taxTotal             Decimal      @default(0) @db.Decimal(19, 4)
+  pensionTotal         Decimal      @default(0) @db.Decimal(19, 4)
+  employerPensionTotal Decimal      @default(0) @db.Decimal(19, 4)
+  netTotal             Decimal      @default(0) @db.Decimal(19, 4)
+  wageExpenseAccountId String
+  taxPayableAccountId  String
+  pensionPayableAccountId String
+  netPayableAccountId  String
+  journalEntryId       String?      @unique
+  postedAt             DateTime?
+  postedByUserId       String?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  organization        Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  wageExpenseAccount  Account       @relation("PayRunWageExpense", fields: [wageExpenseAccountId], references: [id], onDelete: Restrict)
+  taxPayableAccount   Account       @relation("PayRunTaxPayable", fields: [taxPayableAccountId], references: [id], onDelete: Restrict)
+  pensionPayableAccount Account     @relation("PayRunPensionPayable", fields: [pensionPayableAccountId], references: [id], onDelete: Restrict)
+  netPayableAccount   Account       @relation("PayRunNetPayable", fields: [netPayableAccountId], references: [id], onDelete: Restrict)
+  journalEntry        JournalEntry? @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  postedBy            User?         @relation("PayRunPostedBy", fields: [postedByUserId], references: [id], onDelete: Restrict)
+  payslips            Payslip[]
+
+  @@unique([organizationId, runNumber])
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, payDate])
+}
+
+model Payslip {
+  id               String        @id @default(cuid())
+  organizationId   String
+  payRunId         String
+  employeeId       String
+  payslipNumber    String
+  status           PayslipStatus @default(DRAFT)
+  grossPay         Decimal       @db.Decimal(19, 4)
+  taxDeduction     Decimal       @default(0) @db.Decimal(19, 4)
+  pensionDeduction Decimal       @default(0) @db.Decimal(19, 4)
+  employerPension  Decimal       @default(0) @db.Decimal(19, 4)
+  netPay           Decimal       @db.Decimal(19, 4)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payRun       PayRun        @relation(fields: [payRunId], references: [id], onDelete: Cascade)
+  employee     Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  lines        PayslipLine[]
+
+  @@unique([organizationId, payslipNumber])
+  @@unique([payRunId, employeeId])
+  @@index([organizationId])
+  @@index([payRunId])
+  @@index([employeeId])
+}
+
+model PayslipLine {
+  id             String           @id @default(cuid())
+  organizationId String
+  payslipId      String
+  payComponentId String?
+  lineNumber     Int
+  description    String
+  kind           PayComponentKind
+  amount         Decimal          @db.Decimal(19, 4)
+  createdAt      DateTime         @default(now())
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payslip      Payslip       @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  payComponent PayComponent? @relation(fields: [payComponentId], references: [id], onDelete: Restrict)
+
+  @@unique([payslipId, lineNumber])
+  @@index([organizationId])
+  @@index([payslipId])
+}
