@@ -198,6 +198,11 @@
   html {
     @apply font-sans;
   }
+  /* Keep focused and scroll-targeted content clear of the sticky header. */
+  main > *,
+  main [id] {
+    scroll-margin-top: 5.5rem;
+  }
   h1,
   h2,
   h3,

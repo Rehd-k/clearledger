@@ -15,7 +15,7 @@ export function WorkspaceSidebar({
   baseCurrency,
 }: WorkspaceSidebarProps) {
   return (
-    <aside className="relative hidden h-full w-64 shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar/90 text-sidebar-foreground backdrop-blur-md lg:flex">
+    <aside className="sticky top-0 hidden h-svh w-64 self-start shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar/90 text-sidebar-foreground backdrop-blur-md lg:flex">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 h-40 opacity-80"
@@ -25,7 +25,7 @@ export function WorkspaceSidebar({
         }}
       />
 
-      <div className="relative flex h-14 items-center gap-2 border-b border-sidebar-border px-4">
+      <div className="relative flex h-14 shrink-0 items-center gap-2 border-b border-sidebar-border px-4">
         <Link href="/dashboard" className="group flex min-w-0 items-center gap-2.5">
           <span className="brand-mark motion-brand-pulse flex size-8 items-center justify-center rounded-lg text-xs font-semibold tracking-tight text-primary-foreground">
             CL
@@ -40,7 +40,7 @@ export function WorkspaceSidebar({
         <WorkspaceNav permissions={permissions} />
       </div>
 
-      <div className="relative border-t border-sidebar-border p-3">
+      <div className="relative shrink-0 border-t border-sidebar-border p-3">
         <div className="rounded-xl bg-gradient-to-br from-sidebar-accent/80 via-card/40 to-secondary/40 px-3 py-2.5 ring-1 ring-sidebar-border/80">
           <p className="truncate text-sm font-medium">{organizationName}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

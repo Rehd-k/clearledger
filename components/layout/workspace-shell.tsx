@@ -47,11 +47,15 @@ export function WorkspaceShell({ sidebar, header, banner, children }: Props) {
   }
 
   return (
-    <div className="flex h-svh min-h-0 flex-1 overflow-hidden">
+    // The window scrolls; the header and sidebar stick to the viewport.
+    // `overflow-hidden` on these wrappers would stop `position: sticky` working.
+    <div className="flex min-h-svh flex-1 overflow-x-clip">
       {sidebar}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="glass-header z-30 shrink-0">{header}</header>
-        <main className="mx-auto min-h-0 w-full max-w-7xl flex-1 space-y-4 overflow-y-auto px-4 py-8 md:px-6">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="glass-header sticky top-0 z-30 shrink-0">
+          {header}
+        </header>
+        <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-8 md:px-6">
           {banner}
           {children}
         </main>

@@ -62,22 +62,27 @@ export async function ensureFiscalCalendar(
 
   const name = `FY ${fyStartYear}`;
 
-  let fiscalYear = await tx.fiscalYear.findUnique({
-    where: {
-      organizationId_name: { organizationId, name },
-    },
-  });
+  const fiscalYearWhere = { organizationId_name: { organizationId, name } };
+
+  let fiscalYear = await tx.fiscalYear.findUnique({ where: fiscalYearWhere });
 
   if (!fiscalYear) {
-    fiscalYear = await tx.fiscalYear.create({
-      data: {
-        organizationId,
-        name,
-        startDate: fyStart,
-        endDate: fyEndFixed,
-        isClosed: false,
-      },
+    // Layouts and pages render in parallel and may race to create this row.
+    // skipDuplicates (ON CONFLICT DO NOTHING) also keeps an enclosing
+    // transaction usable, which catching P2002 would not.
+    await tx.fiscalYear.createMany({
+      data: [
+        {
+          organizationId,
+          name,
+          startDate: fyStart,
+          endDate: fyEndFixed,
+          isClosed: false,
+        },
+      ],
+      skipDuplicates: true,
     });
+    fiscalYear = await tx.fiscalYear.findUniqueOrThrow({ where: fiscalYearWhere });
   }
 
   if (!fiscalYear.isClosed) {
@@ -136,32 +141,29 @@ export async function ensureFiscalCalendar(
       }
     }
 
-    for (const period of expected) {
-      const existing = await tx.accountingPeriod.findFirst({
-        where: {
-          organizationId,
-          fiscalYearId: fiscalYear.id,
-          OR: [{ name: period.name }, { periodNumber: period.periodNumber }],
-        },
-        select: { id: true },
-      });
-      if (existing) continue;
+    const fiscalYearId = fiscalYear.id;
+    const existing = await tx.accountingPeriod.findMany({
+      where: { organizationId, fiscalYearId },
+      select: { name: true, periodNumber: true },
+    });
+    const existingNames = new Set(existing.map((period) => period.name));
+    const existingNumbers = new Set(existing.map((period) => period.periodNumber));
 
-      try {
-        await tx.accountingPeriod.create({
-          data: {
-            organizationId,
-            fiscalYearId: fiscalYear.id,
-            name: period.name,
-            periodNumber: period.periodNumber,
-            startDate: period.startDate,
-            endDate: period.endDate,
-            status: "OPEN",
-          },
-        });
-      } catch (error) {
-        ignoreUnique(error);
-      }
+    const missing = expected.filter(
+      (period) =>
+        !existingNames.has(period.name) && !existingNumbers.has(period.periodNumber),
+    );
+
+    if (missing.length > 0) {
+      await tx.accountingPeriod.createMany({
+        data: missing.map((period) => ({
+          ...period,
+          organizationId,
+          fiscalYearId,
+          status: "OPEN" as const,
+        })),
+        skipDuplicates: true,
+      });
     }
   }
 
