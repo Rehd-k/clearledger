@@ -1,4 +1,6 @@
 import type { DefaultSession } from "next-auth";
+// Load this module so TypeScript applies the JWT augmentation below.
+import type {} from "next-auth/jwt";
 
 declare module "next-auth" {
   interface Session {
