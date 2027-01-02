@@ -72,6 +72,14 @@ function mapError(error: unknown): string {
       return "Tax rate is missing a Tax Payable GL account.";
     case "TAX_RECEIVABLE_MISSING":
       return "Tax rate is missing a Tax Receivable GL account.";
+    case "TAX_RATE_NOT_FOUND":
+      return "Tax rate was not found or is inactive.";
+    case "WHT_ACCOUNTS_MISSING":
+      return "WHT control accounts 1220 / 2210 are missing.";
+    case "WHT_EXCEEDS_RECEIPT":
+      return "Withholding tax exceeds the receipt settlement.";
+    case "WHT_RATE_INVALID":
+      return "Choose a WHT tax rate for withholding.";
     case "NO_LINES":
       return "Add at least one line.";
     case "NO_ALLOCATIONS":
@@ -184,6 +192,7 @@ export async function issueInvoiceAction(
     dueDate: formData.get("dueDate") || null,
     notes: formData.get("notes") || null,
     lines: parseLinesJson(formData.get("linesJson")),
+    whtTaxRateId: formData.get("whtTaxRateId") || null,
     idempotencyKey: formData.get("idempotencyKey") || null,
   });
   if (!parsed.success) {
@@ -200,6 +209,7 @@ export async function issueInvoiceAction(
         ...line,
         taxPercent: line.taxPercent,
       })),
+      whtTaxRateId: parsed.data.whtTaxRateId,
       idempotencyKey: parsed.data.idempotencyKey,
     });
     revalidatePath("/sales");
@@ -233,6 +243,7 @@ export async function recordVendorBillAction(
     dueDate: formData.get("dueDate") || null,
     notes: formData.get("notes") || null,
     lines: parseLinesJson(formData.get("linesJson")),
+    whtTaxRateId: formData.get("whtTaxRateId") || null,
     idempotencyKey: formData.get("idempotencyKey") || null,
   });
   if (!parsed.success) {
@@ -253,6 +264,7 @@ export async function recordVendorBillAction(
       dueDate: parsed.data.dueDate ? parseDate(parsed.data.dueDate) : undefined,
       notes: parsed.data.notes,
       lines: parsed.data.lines,
+      whtTaxRateId: parsed.data.whtTaxRateId,
       idempotencyKey: parsed.data.idempotencyKey,
     });
 

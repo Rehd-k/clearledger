@@ -2,6 +2,7 @@ import "server-only";
 
 import type { ServiceContext } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { INTERACTIVE_TX } from "@/lib/db/tx";
 import type { PaymentDirection } from "@/lib/generated/prisma/enums";
 import {
   documentStatusFromBalances,
@@ -11,6 +12,7 @@ import {
 import { auditService } from "@/lib/services/auditService";
 import { allocateDocumentNumber } from "@/lib/services/documentSequenceService";
 import { createAndPost } from "@/lib/services/journalService";
+import { resolveWhtAccounts } from "@/lib/services/statutoryAccounts";
 import { formatMoney, money, sumMoney } from "@/lib/utils/decimal";
 
 export type PaymentDto = {
@@ -22,6 +24,7 @@ export type PaymentDto = {
   paymentDate: string;
   direction: PaymentDirection;
   amount: string;
+  whtAmount: string;
   currency: string;
   bankAccountId: string;
   bankAccountCode: string;
@@ -76,6 +79,7 @@ function mapPayment(row: {
   paymentDate: Date;
   direction: PaymentDirection;
   amount: { toString(): string };
+  whtAmount: { toString(): string };
   currency: string;
   bankAccountId: string;
   journalEntryId: string | null;
@@ -101,6 +105,7 @@ function mapPayment(row: {
     paymentDate: toDateOnlyIso(row.paymentDate),
     direction: row.direction,
     amount: formatMoney(row.amount.toString(), 4),
+    whtAmount: formatMoney(row.whtAmount.toString(), 4),
     currency: row.currency,
     bankAccountId: row.bankAccountId,
     bankAccountCode: row.bankAccount.code,
@@ -224,6 +229,24 @@ export async function recordCustomerReceipt(
     }
     const arAccountId = [...arAccountIds][0]!;
 
+    let whtTotal = money(0);
+    for (const alloc of allocAmounts) {
+      const invoice = invoiceById.get(alloc.invoiceId)!;
+      const invoiceTotal = money(invoice.total.toString());
+      const invoiceWht = money(invoice.whtTotal.toString());
+      if (invoiceWht.isZero() || invoiceTotal.isZero()) continue;
+      whtTotal = whtTotal.plus(
+        invoiceWht.times(alloc.amount).div(invoiceTotal).toDecimalPlaces(4),
+      );
+    }
+    const cashTotal = total.minus(whtTotal);
+    if (cashTotal.isNeg()) {
+      throw new Error("WHT_EXCEEDS_RECEIPT");
+    }
+    const whtAccounts = whtTotal.isZero()
+      ? null
+      : await resolveWhtAccounts(ctx.organizationId, tx);
+
     const org = await tx.organization.findUniqueOrThrow({
       where: { id: ctx.organizationId },
       select: { baseCurrency: true },
@@ -236,24 +259,40 @@ export async function recordCustomerReceipt(
       tx,
     );
 
-    // Dr Bank / Cr AR
+    // Dr Bank (net) + Dr WHT Receivable / Cr AR (gross settlement)
+    const receiptLines: Array<{
+      accountId: string;
+      description: string;
+      baseDebit: ReturnType<typeof money>;
+      baseCredit: ReturnType<typeof money>;
+    }> = [];
+    if (!cashTotal.isZero()) {
+      receiptLines.push({
+        accountId: bank.id,
+        description: `Receipt ${paymentNumber}`,
+        baseDebit: cashTotal,
+        baseCredit: money(0),
+      });
+    }
+    if (!whtTotal.isZero() && whtAccounts) {
+      receiptLines.push({
+        accountId: whtAccounts.whtReceivableId,
+        description: `Receipt ${paymentNumber} WHT`,
+        baseDebit: whtTotal,
+        baseCredit: money(0),
+      });
+    }
+    receiptLines.push({
+      accountId: arAccountId,
+      description: `Receipt ${paymentNumber}`,
+      baseDebit: money(0),
+      baseCredit: total,
+    });
+
     const journal = await createAndPost(ctx, {
       entryDate: paymentDate,
       description: `Receipt ${paymentNumber} — ${contact.name}`,
-      lines: [
-        {
-          accountId: bank.id,
-          description: `Receipt ${paymentNumber}`,
-          baseDebit: total,
-          baseCredit: 0,
-        },
-        {
-          accountId: arAccountId,
-          description: `Receipt ${paymentNumber}`,
-          baseDebit: 0,
-          baseCredit: total,
-        },
-      ],
+      lines: receiptLines,
       idempotencyKey: input.idempotencyKey
         ? `receipt:${input.idempotencyKey}`
         : `receipt:${paymentNumber}`,
@@ -285,7 +324,8 @@ export async function recordCustomerReceipt(
         paymentNumber,
         paymentDate,
         direction: "RECEIPT",
-        amount: total.toFixed(4),
+        amount: cashTotal.toFixed(4),
+        whtAmount: whtTotal.toFixed(4),
         currency: org.baseCurrency,
         bankAccountId: bank.id,
         journalEntryId: journal.id,
@@ -318,7 +358,7 @@ export async function recordCustomerReceipt(
     );
 
     return mapPayment(created);
-  });
+  }, INTERACTIVE_TX);
 }
 
 export async function recordVendorDisbursement(
@@ -482,5 +522,5 @@ export async function recordVendorDisbursement(
     );
 
     return mapPayment(created);
-  });
+  }, INTERACTIVE_TX);
 }

@@ -1,6 +1,12 @@
 import "server-only";
 
-import type { AccountCategory, NormalBalance } from "@/lib/generated/prisma/enums";
+import type {
+  AccountCategory,
+  CashFlowClass,
+  IncomeClass,
+  LiquidityClass,
+  NormalBalance,
+} from "@/lib/generated/prisma/enums";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { Decimal } from "@/lib/utils/decimal";
@@ -14,6 +20,9 @@ export type AccountTreeRow = {
   category: AccountCategory;
   subCategory: string | null;
   normalBalance: NormalBalance;
+  liquidityClass: LiquidityClass;
+  cashFlowClass: CashFlowClass;
+  incomeClass: IncomeClass | null;
   parentId: string | null;
   depth: number;
   isSystemAccount: boolean;
@@ -60,6 +69,9 @@ export async function fetchAccountTree(
         a.category,
         a."subCategory",
         a."normalBalance",
+        a."liquidityClass",
+        a."cashFlowClass",
+        a."incomeClass",
         a."parentId",
         a.depth,
         a."isSystemAccount",
@@ -83,6 +95,9 @@ export async function fetchAccountTree(
         child.category,
         child."subCategory",
         child."normalBalance",
+        child."liquidityClass",
+        child."cashFlowClass",
+        child."incomeClass",
         child."parentId",
         child.depth,
         child."isSystemAccount",
@@ -105,6 +120,9 @@ export async function fetchAccountTree(
       category,
       "subCategory",
       "normalBalance",
+      "liquidityClass",
+      "cashFlowClass",
+      "incomeClass",
       "parentId",
       depth,
       "isSystemAccount",
@@ -179,6 +197,9 @@ export async function fetchAccountTreeWithBalances(
         a.category,
         a."subCategory",
         a."normalBalance",
+        a."liquidityClass",
+        a."cashFlowClass",
+        a."incomeClass",
         a."parentId",
         a.depth,
         a."isSystemAccount",
@@ -202,6 +223,9 @@ export async function fetchAccountTreeWithBalances(
         child.category,
         child."subCategory",
         child."normalBalance",
+        child."liquidityClass",
+        child."cashFlowClass",
+        child."incomeClass",
         child."parentId",
         child.depth,
         child."isSystemAccount",
@@ -255,6 +279,9 @@ export async function fetchAccountTreeWithBalances(
       t.category,
       t."subCategory",
       t."normalBalance",
+      t."liquidityClass",
+      t."cashFlowClass",
+      t."incomeClass",
       t."parentId",
       t.depth,
       t."isSystemAccount",

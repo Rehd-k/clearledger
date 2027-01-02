@@ -1,6 +1,7 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { NextResponse } from "next/server";
 
+import { BillDocument } from "@/components/pdf/bill-document";
 import { CreditNoteDocument } from "@/components/pdf/credit-note-document";
 import { InvoiceDocument } from "@/components/pdf/invoice-document";
 import { PayslipDocument } from "@/components/pdf/payslip-document";
@@ -13,8 +14,9 @@ import { getCreditNote } from "@/lib/services/creditNoteService";
 import { getInvoice } from "@/lib/services/invoiceService";
 import { getPayment } from "@/lib/services/paymentService";
 import { getPayRun, getPayslip } from "@/lib/services/payRunService";
+import { getVendorBill } from "@/lib/services/vendorBillService";
 
-type PdfType = "invoice" | "receipt" | "credit-note" | "payslip";
+type PdfType = "invoice" | "bill" | "receipt" | "credit-note" | "payslip";
 
 export async function GET(
   _request: Request,
@@ -72,6 +74,7 @@ export async function GET(
           notes: invoice.notes,
           subtotal: invoice.subtotal,
           taxTotal: invoice.taxTotal,
+          whtTotal: invoice.whtTotal,
           total: invoice.total,
           amountPaid: invoice.amountPaid,
           balanceDue: invoice.balanceDue,
@@ -86,6 +89,50 @@ export async function GET(
       }),
     );
     return pdfResponse(buffer, `${invoice.invoiceNumber}.pdf`);
+  }
+
+  if (type === "bill") {
+    if (
+      !hasPermission(permissions, PERMISSIONS.PURCHASES_VIEW) &&
+      !hasPermission(permissions, PERMISSIONS.PURCHASES_BILLS_AND_PAY)
+    ) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    const bill = await getVendorBill(organizationId, id);
+    if (!bill) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    const buffer = await renderToBuffer(
+      BillDocument({
+        data: {
+          orgName: org.name,
+          orgLegalName: org.legalName,
+          orgAddress: org.address,
+          orgTaxNo: org.taxRegistrationNo,
+          currency: bill.currency,
+          billNumber: bill.billNumber,
+          billDate: bill.billDate,
+          dueDate: bill.dueDate,
+          contactName: bill.contactName,
+          contactCode: bill.contactCode,
+          notes: bill.notes,
+          subtotal: bill.subtotal,
+          taxTotal: bill.taxTotal,
+          whtTotal: bill.whtTotal,
+          total: bill.total,
+          amountPaid: bill.amountPaid,
+          balanceDue: bill.balanceDue,
+          lines: bill.lines.map((line) => ({
+            description: line.description,
+            quantity: line.quantity,
+            unitPrice: line.unitPrice,
+            taxAmount: line.taxAmount,
+            lineTotal: line.lineTotal,
+          })),
+        },
+      }),
+    );
+    return pdfResponse(buffer, `${bill.billNumber}.pdf`);
   }
 
   if (type === "receipt") {
@@ -110,6 +157,7 @@ export async function GET(
           contactName: payment.contactName,
           contactCode: payment.contactCode,
           amount: payment.amount,
+          whtAmount: payment.whtAmount,
           bankAccount: `${payment.bankAccountCode} · ${payment.bankAccountName}`,
           reference: payment.reference,
           allocations: payment.allocations.map((a) => ({
@@ -146,6 +194,7 @@ export async function GET(
           invoiceNumber: cn.invoiceNumber,
           subtotal: cn.subtotal,
           taxTotal: cn.taxTotal,
+          whtTotal: cn.whtTotal,
           total: cn.total,
           reason: cn.reason,
         },

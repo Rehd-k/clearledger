@@ -2,8 +2,8 @@ import "server-only";
 
 import {
   fetchAccountBalances,
-  signedOwnBalance,
-  signedRolledBalance,
+  statementOwnAmount,
+  statementRolledAmount,
   type AccountBalanceRow,
 } from "@/lib/db/account-balances";
 import { prisma } from "@/lib/db/prisma";
@@ -215,8 +215,8 @@ export async function buildProfitAndLoss(
 
   for (const row of rows) {
     if (row.category !== "REVENUE" && row.category !== "EXPENSE") continue;
-    const own = signedOwnBalance(row);
-    const rolled = signedRolledBalance(row);
+    const own = statementOwnAmount(row);
+    const rolled = statementRolledAmount(row);
     if (own.isZero() && rolled.isZero()) continue;
 
     // Pure headers (no own posts) show rolled; control/leaf accounts show own.
@@ -259,10 +259,12 @@ export async function buildProfitAndLoss(
 export async function buildBalanceSheet(
   organizationId: string,
   asOf: Date,
-  fiscalYearStart: Date,
+  fiscalYearStart?: Date,
 ): Promise<BalanceSheetDto> {
   const asOfDate = toUtcDate(asOf);
-  const fyStart = toUtcDate(fiscalYearStart);
+  const fyStart = fiscalYearStart
+    ? toUtcDate(fiscalYearStart)
+    : await resolveFiscalYearStart(organizationId, asOfDate);
   const org = await prisma.organization.findUniqueOrThrow({
     where: { id: organizationId },
     select: { baseCurrency: true },
@@ -308,8 +310,8 @@ export async function buildBalanceSheet(
     ) {
       continue;
     }
-    const own = signedOwnBalance(row);
-    const rolled = signedRolledBalance(row);
+    const own = statementOwnAmount(row);
+    const rolled = statementRolledAmount(row);
     if (own.isZero() && rolled.isZero()) continue;
 
     const isHeader = own.isZero();
@@ -385,8 +387,8 @@ function changeIn(
     const sample = c ?? o!;
     if (!predicate(sample)) continue;
     // Skip pure headers with no own posts (children roll up separately).
-    const openBal = o ? signedOwnBalance(o) : money(0);
-    const closeBal = c ? signedOwnBalance(c) : money(0);
+    const openBal = o ? statementOwnAmount(o) : money(0);
+    const closeBal = c ? statementOwnAmount(c) : money(0);
     if (openBal.isZero() && closeBal.isZero()) continue;
     delta = delta.plus(closeBal.minus(openBal));
   }
@@ -505,10 +507,10 @@ export async function buildCashFlow(
 
   const openingCash = opening
     .filter((r) => isCashLike(r))
-    .reduce((acc, r) => acc.plus(signedOwnBalance(r)), money(0));
+    .reduce((acc, r) => acc.plus(statementOwnAmount(r)), money(0));
   const closingCash = closing
     .filter((r) => isCashLike(r))
-    .reduce((acc, r) => acc.plus(signedOwnBalance(r)), money(0));
+    .reduce((acc, r) => acc.plus(statementOwnAmount(r)), money(0));
   const cashDelta = closingCash.minus(openingCash);
 
   const lines: CashFlowLineDto[] = [
@@ -632,7 +634,7 @@ export async function buildAnalytics(
       accountId: r.id,
       code: r.code,
       name: r.name,
-      amount: signedOwnBalance(r),
+      amount: statementOwnAmount(r),
     }))
     .filter((r) => !r.amount.isZero())
     .sort((a, b) => b.amount.comparedTo(a.amount));
@@ -643,7 +645,7 @@ export async function buildAnalytics(
       accountId: r.id,
       code: r.code,
       name: r.name,
-      amount: signedOwnBalance(r),
+      amount: statementOwnAmount(r),
     }))
     .filter((r) => !r.amount.isZero())
     .sort((a, b) => b.amount.comparedTo(a.amount));

@@ -8,6 +8,9 @@ import { createCatalogItem } from "@/lib/services/catalogItemService";
 import { createContact } from "@/lib/services/contactService";
 import { issueInvoice } from "@/lib/services/invoiceService";
 import { createAndPost } from "@/lib/services/journalService";
+import { recordCustomerReceipt } from "@/lib/services/paymentService";
+import { ensureStatutoryAccounts } from "@/lib/services/statutoryAccounts";
+import { recordVendorBill } from "@/lib/services/vendorBillService";
 import { ensureFiscalCalendar } from "@/lib/services/periodService";
 import { createTaxRate } from "@/lib/services/taxRateService";
 
@@ -21,6 +24,11 @@ export type DemoSeedResult = {
   invoiceNumber: string | null;
   openingJournalNumber: string | null;
   sampleJournalNumber: string | null;
+  depreciationJournalNumber: string | null;
+  drawingsJournalNumber: string | null;
+  whtInvoiceNumber: string | null;
+  whtReceiptNumber: string | null;
+  whtBillNumber: string | null;
 };
 
 async function findAccountId(
@@ -52,6 +60,11 @@ export async function seedDemoCompany(
     invoiceNumber: null,
     openingJournalNumber: null,
     sampleJournalNumber: null,
+    depreciationJournalNumber: null,
+    drawingsJournalNumber: null,
+    whtInvoiceNumber: null,
+    whtReceiptNumber: null,
+    whtBillNumber: null,
   };
 
   const accountCount = await prisma.account.count({
@@ -65,12 +78,32 @@ export async function seedDemoCompany(
   }
 
   await ensureFiscalCalendar(ctx.organizationId);
+  await ensureStatutoryAccounts(ctx.organizationId);
 
   const cashId = await findAccountId(ctx.organizationId, "1102");
   const revenueId = await findAccountId(ctx.organizationId, "4100");
   const rentId = await findAccountId(ctx.organizationId, "5220");
   const taxPayableId = await findAccountId(ctx.organizationId, "2200");
+  const taxReceivableId = await findAccountId(ctx.organizationId, "1210");
   const arId = await findAccountId(ctx.organizationId, "1200");
+  const ppeId = await findAccountId(ctx.organizationId, "1510");
+  const accumDepId = await findAccountId(ctx.organizationId, "1520");
+  const drawingsId = await findAccountId(ctx.organizationId, "3300");
+  const expenseId =
+    (await findAccountId(ctx.organizationId, "5240")) ??
+    (await findAccountId(ctx.organizationId, "5220"));
+  const depExpense = await prisma.account.findFirst({
+    where: {
+      organizationId: ctx.organizationId,
+      category: "EXPENSE",
+      allowDirectPosting: true,
+      OR: [
+        { name: { contains: "Depreciation", mode: "insensitive" } },
+        { code: "5250" },
+      ],
+    },
+    select: { id: true, name: true },
+  });
   const equityId =
     (await findAccountId(ctx.organizationId, "3100")) ??
     (await findAccountId(ctx.organizationId, "3200"));
@@ -79,7 +112,6 @@ export async function seedDemoCompany(
     throw new Error("DEMO_ACCOUNTS_MISSING");
   }
 
-  // Tax rate
   const existingTax = await prisma.taxRate.findUnique({
     where: {
       organizationId_code: {
@@ -90,6 +122,12 @@ export async function seedDemoCompany(
   });
   if (existingTax) {
     result.taxRateId = existingTax.id;
+    if (!existingTax.receivableAccountId && taxReceivableId) {
+      await prisma.taxRate.update({
+        where: { id: existingTax.id },
+        data: { receivableAccountId: taxReceivableId },
+      });
+    }
   } else {
     const tax = await createTaxRate(ctx, {
       code: "DEMO-VAT",
@@ -97,11 +135,32 @@ export async function seedDemoCompany(
       taxType: "VAT",
       ratePercent: "7.5",
       payableAccountId: taxPayableId,
+      receivableAccountId: taxReceivableId,
     });
     result.taxRateId = tax.id;
   }
 
-  // Customer
+  let whtRateId: string | null = null;
+  const existingWht = await prisma.taxRate.findUnique({
+    where: {
+      organizationId_code: {
+        organizationId: ctx.organizationId,
+        code: "DEMO-WHT",
+      },
+    },
+  });
+  if (existingWht) {
+    whtRateId = existingWht.id;
+  } else {
+    const wht = await createTaxRate(ctx, {
+      code: "DEMO-WHT",
+      name: "Demo WHT 5%",
+      taxType: "WHT",
+      ratePercent: "5",
+    });
+    whtRateId = wht.id;
+  }
+
   const existingCustomer = await prisma.contact.findUnique({
     where: {
       organizationId_code: {
@@ -124,7 +183,6 @@ export async function seedDemoCompany(
     result.customerId = customer.id;
   }
 
-  // Vendor
   const existingVendor = await prisma.contact.findUnique({
     where: {
       organizationId_code: {
@@ -146,7 +204,6 @@ export async function seedDemoCompany(
     result.vendorId = vendor.id;
   }
 
-  // Catalog item
   const existingItem = await prisma.catalogItem.findUnique({
     where: {
       organizationId_sku: {
@@ -171,10 +228,9 @@ export async function seedDemoCompany(
 
   const today = new Date();
   const entryDate = new Date(
-    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 15),
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
   );
 
-  // Opening cash via equity (idempotent via journal key)
   if (equityId) {
     const equity = await prisma.account.findUniqueOrThrow({
       where: { id: equityId },
@@ -224,26 +280,210 @@ export async function seedDemoCompany(
   });
   result.sampleJournalNumber = sample.entryNumber;
 
-  if (result.customerId && result.catalogItemId) {
-    const invoice = await issueInvoice(ctx, {
-      contactId: result.customerId,
-      issueDate: entryDate,
-      notes: "Demo seed invoice",
-      idempotencyKey: `demo-seed:inv1:${ctx.organizationId}`,
+  if (ppeId) {
+    await createAndPost(ctx, {
+      entryDate,
+      description: "Demo seed — PPE acquisition",
+      idempotencyKey: `demo-seed:ppe:${ctx.organizationId}`,
       lines: [
         {
-          catalogItemId: result.catalogItemId,
-          description: "Demo consulting — 10 hours",
-          quantity: "10",
-          unitPrice: "25000.0000",
-          taxRateId: result.taxRateId,
-          taxPercent: "7.5",
-          glAccountId: revenueId,
-          taxGlAccountId: taxPayableId,
+          accountId: ppeId,
+          description: "Equipment",
+          baseDebit: "120000.0000",
+          baseCredit: 0,
+        },
+        {
+          accountId: cashId,
+          description: "Bank payment",
+          baseDebit: 0,
+          baseCredit: "120000.0000",
         },
       ],
     });
-    result.invoiceNumber = invoice.invoiceNumber;
+  }
+
+  if (
+    accumDepId &&
+    depExpense &&
+    /depreciation/i.test(depExpense.name)
+  ) {
+    const dep = await createAndPost(ctx, {
+      entryDate,
+      description: "Demo seed — accumulated depreciation",
+      idempotencyKey: `demo-seed:dep:${ctx.organizationId}`,
+      lines: [
+        {
+          accountId: depExpense.id,
+          description: "Depreciation",
+          baseDebit: "20000.0000",
+          baseCredit: 0,
+        },
+        {
+          accountId: accumDepId,
+          description: "Accumulated depreciation",
+          baseDebit: 0,
+          baseCredit: "20000.0000",
+        },
+      ],
+    });
+    result.depreciationJournalNumber = dep.entryNumber;
+  }
+
+  if (drawingsId) {
+    const drawings = await prisma.account.findUniqueOrThrow({
+      where: { id: drawingsId },
+    });
+    if (drawings.allowDirectPosting) {
+      const drawingJe = await createAndPost(ctx, {
+        entryDate,
+        description: "Demo seed — owner drawings",
+        idempotencyKey: `demo-seed:drawings:${ctx.organizationId}`,
+        lines: [
+          {
+            accountId: drawingsId,
+            description: "Owner drawings",
+            baseDebit: "15000.0000",
+            baseCredit: 0,
+          },
+          {
+            accountId: cashId,
+            description: "Bank payment",
+            baseDebit: 0,
+            baseCredit: "15000.0000",
+          },
+        ],
+      });
+      result.drawingsJournalNumber = drawingJe.entryNumber;
+    }
+  }
+
+  if (result.customerId && result.catalogItemId) {
+    const existingVatInvoice = await prisma.invoice.findFirst({
+      where: {
+        organizationId: ctx.organizationId,
+        notes: "Demo seed invoice",
+      },
+      select: { invoiceNumber: true },
+    });
+    if (existingVatInvoice) {
+      result.invoiceNumber = existingVatInvoice.invoiceNumber;
+    } else {
+      const invoice = await issueInvoice(ctx, {
+        contactId: result.customerId,
+        issueDate: entryDate,
+        notes: "Demo seed invoice",
+        idempotencyKey: `demo-seed:inv1:${ctx.organizationId}`,
+        lines: [
+          {
+            catalogItemId: result.catalogItemId,
+            description: "Demo consulting — 10 hours",
+            quantity: "10",
+            unitPrice: "25000.0000",
+            taxRateId: result.taxRateId,
+            taxPercent: "7.5",
+            glAccountId: revenueId,
+            taxGlAccountId: taxPayableId,
+          },
+        ],
+      });
+      result.invoiceNumber = invoice.invoiceNumber;
+    }
+  }
+
+  if (result.customerId && result.catalogItemId && whtRateId) {
+    const existingWhtInvoice = await prisma.invoice.findFirst({
+      where: {
+        organizationId: ctx.organizationId,
+        notes: "Demo seed WHT invoice",
+      },
+    });
+    const invoice =
+      existingWhtInvoice ??
+      (await issueInvoice(ctx, {
+        contactId: result.customerId,
+        issueDate: entryDate,
+        notes: "Demo seed WHT invoice",
+        idempotencyKey: `demo-seed:inv-wht:${ctx.organizationId}`,
+        whtTaxRateId: whtRateId,
+        lines: [
+          {
+            catalogItemId: result.catalogItemId,
+            description: "Demo consulting with VAT and WHT — 4 hours",
+            quantity: "4",
+            unitPrice: "25000.0000",
+            taxRateId: result.taxRateId,
+            taxPercent: "7.5",
+            glAccountId: revenueId,
+            taxGlAccountId: taxPayableId,
+          },
+        ],
+      }));
+    result.whtInvoiceNumber = invoice.invoiceNumber;
+
+    const invoiceId = "id" in invoice ? invoice.id : existingWhtInvoice!.id;
+    const openInvoice = await prisma.invoice.findFirst({
+      where: { id: invoiceId, organizationId: ctx.organizationId },
+    });
+    if (
+      openInvoice &&
+      (openInvoice.status === "ISSUED" || openInvoice.status === "PARTIAL")
+    ) {
+      const receipt = await recordCustomerReceipt(ctx, {
+        contactId: result.customerId,
+        paymentDate: entryDate,
+        bankAccountId: cashId,
+        reference: "Demo WHT receipt",
+        idempotencyKey: `demo-seed:rcpt-wht:${ctx.organizationId}`,
+        allocations: [
+          {
+            invoiceId: openInvoice.id,
+            amount: openInvoice.balanceDue.toString(),
+          },
+        ],
+      });
+      result.whtReceiptNumber = receipt.paymentNumber;
+    } else {
+      const existingReceipt = await prisma.paymentTransaction.findFirst({
+        where: {
+          organizationId: ctx.organizationId,
+          reference: "Demo WHT receipt",
+        },
+        select: { paymentNumber: true },
+      });
+      result.whtReceiptNumber = existingReceipt?.paymentNumber ?? null;
+    }
+  }
+
+  if (result.vendorId && expenseId && result.taxRateId && whtRateId) {
+    const existingBill = await prisma.vendorBill.findFirst({
+      where: {
+        organizationId: ctx.organizationId,
+        notes: "Demo seed WHT bill",
+      },
+      select: { billNumber: true },
+    });
+    if (existingBill) {
+      result.whtBillNumber = existingBill.billNumber;
+    } else {
+      const bill = await recordVendorBill(ctx, {
+        contactId: result.vendorId,
+        billDate: entryDate,
+        notes: "Demo seed WHT bill",
+        idempotencyKey: `demo-seed:bill-wht:${ctx.organizationId}`,
+        whtTaxRateId: whtRateId,
+        lines: [
+          {
+            description: "Demo supplies with VAT and WHT",
+            quantity: "1",
+            unitPrice: "80000.0000",
+            taxRateId: result.taxRateId,
+            taxPercent: "7.5",
+            glAccountId: expenseId,
+          },
+        ],
+      });
+      result.whtBillNumber = bill.billNumber;
+    }
   }
 
   await auditService.log({

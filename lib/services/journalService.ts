@@ -2,6 +2,7 @@ import "server-only";
 
 import type { ServiceContext } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { INTERACTIVE_TX } from "@/lib/db/tx";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { auditService } from "@/lib/services/auditService";
 import { allocateDocumentNumber } from "@/lib/services/documentSequenceService";
@@ -330,7 +331,7 @@ export async function createAndPost(ctx: ServiceContext, input: CreateAndPostInp
   if (input.tx) {
     return run(input.tx);
   }
-  return prisma.$transaction(async (tx) => run(tx));
+  return prisma.$transaction(async (tx) => run(tx), INTERACTIVE_TX);
 }
 
 /**
@@ -462,7 +463,7 @@ export async function voidJournalEntry(
       original: mapEntryDto(voided),
       reversal: mapEntryDto(reversing),
     };
-  });
+  }, INTERACTIVE_TX);
 }
 
 export async function listJournalEntries(

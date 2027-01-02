@@ -11,6 +11,7 @@
 // Stage 9: Employee, PayComponent, PayRun, Payslip, PayslipLine (role-isolated; summarised GL only)
 // Stage 11: JournalEntry.isClosingEntry for year-end close (P&L reports exclude these)
 // Stage 12: JournalLine.entryDate denormalized + composite ledger indexes
+// IFRS for SMEs: Account liquidity/cash-flow/income classification; org reporting profile; WHT totals
 // Later stages append models only — do not rebuild this file from scratch.
 
 generator client {
@@ -43,6 +44,30 @@ enum AccountCategory {
 enum NormalBalance {
   DEBIT
   CREDIT
+}
+
+enum LiquidityClass {
+  CURRENT
+  NON_CURRENT
+  NOT_APPLICABLE
+}
+
+enum CashFlowClass {
+  CASH_EQUIVALENT
+  OPERATING
+  INVESTING
+  FINANCING
+  NON_CASH
+}
+
+enum IncomeClass {
+  REVENUE
+  OTHER_INCOME
+  COST_OF_SALES
+  OPERATING_EXPENSE
+  FINANCE_COST
+  TAX_EXPENSE
+  OTHER_EXPENSE
 }
 
 enum PeriodStatus {
@@ -138,14 +163,19 @@ enum PayslipStatus {
 }
 
 model Organization {
-  id                   String   @id @default(cuid())
-  name                 String
-  legalName            String?
-  taxRegistrationNo    String?
-  baseCurrency         String   @default("NGN")
-  fiscalYearStartMonth Int      @default(1)
-  address              String?
-  logoUrl              String?
+  id                     String   @id @default(cuid())
+  name                   String
+  legalName              String?
+  taxRegistrationNo      String?
+  baseCurrency           String   @default("NGN")
+  fiscalYearStartMonth   Int      @default(1)
+  address                String?
+  logoUrl                String?
+  countryOfIncorporation String   @default("Nigeria")
+  natureOfOperations     String?
+  goingConcernNote       String?
+  accountingPolicies     String?
+  reportingFramework     String   @default("IFRS_FOR_SMES")
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -193,6 +223,9 @@ model Account {
   category           AccountCategory
   subCategory        String?
   normalBalance      NormalBalance
+  liquidityClass     LiquidityClass  @default(NOT_APPLICABLE)
+  cashFlowClass      CashFlowClass   @default(OPERATING)
+  incomeClass        IncomeClass?
   parentId           String?
   depth              Int             @default(0)
   isSystemAccount    Boolean         @default(false)
@@ -537,6 +570,7 @@ model Invoice {
   currency       String
   subtotal       Decimal          @db.Decimal(19, 4)
   taxTotal       Decimal          @db.Decimal(19, 4)
+  whtTotal       Decimal          @default(0) @db.Decimal(19, 4)
   total          Decimal          @db.Decimal(19, 4)
   amountPaid     Decimal          @default(0) @db.Decimal(19, 4)
   balanceDue     Decimal          @db.Decimal(19, 4)
@@ -599,6 +633,7 @@ model CreditNote {
   currency         String
   subtotal         Decimal          @db.Decimal(19, 4)
   taxTotal         Decimal          @db.Decimal(19, 4)
+  whtTotal         Decimal          @default(0) @db.Decimal(19, 4)
   total            Decimal          @db.Decimal(19, 4)
   arAccountId      String
   journalEntryId   String?          @unique
@@ -628,6 +663,7 @@ model VendorBill {
   currency       String
   subtotal       Decimal          @db.Decimal(19, 4)
   taxTotal       Decimal          @db.Decimal(19, 4)
+  whtTotal       Decimal          @default(0) @db.Decimal(19, 4)
   total          Decimal          @db.Decimal(19, 4)
   amountPaid     Decimal          @default(0) @db.Decimal(19, 4)
   balanceDue     Decimal          @db.Decimal(19, 4)
@@ -706,6 +742,7 @@ model PaymentTransaction {
   paymentDate    DateTime         @db.Date
   direction      PaymentDirection
   amount         Decimal          @db.Decimal(19, 4)
+  whtAmount      Decimal          @default(0) @db.Decimal(19, 4)
   currency       String
   bankAccountId  String
   journalEntryId String?          @unique

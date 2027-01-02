@@ -9,8 +9,12 @@ import {
 } from "@/lib/db/account-tree";
 import { prisma } from "@/lib/db/prisma";
 import type { Prisma } from "@/lib/generated/prisma/client";
+import { defaultClassification } from "@/lib/accounting/classification";
 import type {
   AccountCategory,
+  CashFlowClass,
+  IncomeClass,
+  LiquidityClass,
   NormalBalance,
 } from "@/lib/generated/prisma/enums";
 import { auditService } from "@/lib/services/auditService";
@@ -30,6 +34,9 @@ export type AccountDto = {
   category: AccountCategory;
   subCategory: string | null;
   normalBalance: NormalBalance;
+  liquidityClass: LiquidityClass;
+  cashFlowClass: CashFlowClass;
+  incomeClass: IncomeClass | null;
   parentId: string | null;
   depth: number;
   isSystemAccount: boolean;
@@ -51,6 +58,9 @@ export type CreateAccountInput = {
   normalBalance: NormalBalance;
   parentId?: string | null;
   allowDirectPosting?: boolean;
+  liquidityClass?: LiquidityClass;
+  cashFlowClass?: CashFlowClass;
+  incomeClass?: IncomeClass | null;
 };
 
 export type UpdateAccountInput = {
@@ -59,6 +69,9 @@ export type UpdateAccountInput = {
   description?: string | null;
   subCategory?: string | null;
   allowDirectPosting?: boolean;
+  liquidityClass?: LiquidityClass;
+  cashFlowClass?: CashFlowClass;
+  incomeClass?: IncomeClass | null;
 };
 
 function toDto(row: AccountBalanceRow, children: AccountDto[] = []): AccountDto {
@@ -70,6 +83,9 @@ function toDto(row: AccountBalanceRow, children: AccountDto[] = []): AccountDto 
     category: row.category,
     subCategory: row.subCategory,
     normalBalance: row.normalBalance,
+    liquidityClass: row.liquidityClass,
+    cashFlowClass: row.cashFlowClass,
+    incomeClass: row.incomeClass,
     parentId: row.parentId,
     depth: row.depth,
     isSystemAccount: row.isSystemAccount,
@@ -149,6 +165,13 @@ export async function createAccount(ctx: ServiceContext, input: CreateAccountInp
       throw new Error("CODE_IN_USE");
     }
 
+    const classification = defaultClassification({
+      category: input.category,
+      subCategory: input.subCategory,
+      name,
+      code,
+    });
+
     const account = await tx.account.create({
       data: {
         organizationId: ctx.organizationId,
@@ -158,6 +181,12 @@ export async function createAccount(ctx: ServiceContext, input: CreateAccountInp
         category: input.category,
         subCategory: input.subCategory?.trim() || null,
         normalBalance: input.normalBalance,
+        liquidityClass: input.liquidityClass ?? classification.liquidityClass,
+        cashFlowClass: input.cashFlowClass ?? classification.cashFlowClass,
+        incomeClass:
+          input.incomeClass === undefined
+            ? classification.incomeClass
+            : input.incomeClass,
         parentId,
         depth,
         allowDirectPosting: input.allowDirectPosting ?? true,
@@ -208,6 +237,10 @@ export async function updateAccount(ctx: ServiceContext, input: UpdateAccountInp
             ? undefined
             : input.subCategory?.trim() || null,
         allowDirectPosting: input.allowDirectPosting,
+        liquidityClass: input.liquidityClass,
+        cashFlowClass: input.cashFlowClass,
+        incomeClass:
+          input.incomeClass === undefined ? undefined : input.incomeClass,
       },
     });
 
@@ -359,6 +392,9 @@ async function insertTemplateNode(
       category: node.category,
       subCategory: node.subCategory ?? null,
       normalBalance: node.normalBalance,
+      liquidityClass: node.liquidityClass,
+      cashFlowClass: node.cashFlowClass,
+      incomeClass: node.incomeClass ?? null,
       parentId,
       depth,
       isSystemAccount: node.isSystemAccount ?? false,
@@ -413,7 +449,7 @@ export async function seedChartOfAccounts(
     );
 
     return { templateId: template.id, accountCount: createdCount };
-  });
+  }, { timeout: 30_000 });
 }
 
 export { listCoaTemplates, fetchAccountTree };

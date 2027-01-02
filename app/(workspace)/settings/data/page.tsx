@@ -32,6 +32,18 @@ export default async function DataSettingsPage() {
 
       <Card>
         <CardHeader>
+          <CardTitle>Records retention</CardTitle>
+          <CardDescription>
+            CAMA 2020 section 375 requires accounting records to be preserved
+            for six years from the date they were made. Keep posted journals,
+            invoices, bills, bank statements, and backups for at least that
+            period.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle>Backup export</CardTitle>
           <CardDescription>
             Download a full-tenant JSON or CSV pack (no password hashes). Rate

@@ -100,6 +100,22 @@ export async function ensureFiscalCalendar(
       };
     });
 
+    const existingPeriods = await tx.accountingPeriod.findMany({
+      where: { organizationId, fiscalYearId: fiscalYear.id },
+      select: { name: true, periodNumber: true },
+    });
+    const calendarComplete =
+      existingPeriods.length === 12 &&
+      expected.every((period) =>
+        existingPeriods.some(
+          (row) =>
+            row.name === period.name && row.periodNumber === period.periodNumber,
+        ),
+      );
+    if (calendarComplete) {
+      return fiscalYear;
+    }
+
     const ignoreUnique = (error: unknown) => {
       const code =
         error && typeof error === "object" && "code" in error

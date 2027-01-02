@@ -67,11 +67,16 @@ export default async function AccountDashboardPage({
     PERMISSIONS.JOURNAL_CREATE_DRAFT,
     PERMISSIONS.JOURNAL_POST_AND_VOID,
   ]);
+  const canEdit = hasPermission(
+    ctx.permissions,
+    PERMISSIONS.COA_CREATE_EDIT_NEST,
+  );
 
   return (
     <AccountDashboard
       dashboard={dashboard}
       canOpenJournals={canOpenJournals}
+      canEdit={canEdit}
     />
   );
 }

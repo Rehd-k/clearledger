@@ -19,7 +19,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           }}
         />
         <div className="relative z-10 space-y-6">
-          <Link href="/login" className="inline-flex items-center gap-3">
+          <Link href="/" className="inline-flex items-center gap-3">
             <span className="brand-mark flex size-11 items-center justify-center rounded-xl text-sm font-semibold text-primary-foreground">
               CL
             </span>
@@ -57,7 +57,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           }}
         />
         <div className="relative mb-8 space-y-2 lg:hidden">
-          <Link href="/login" className="inline-flex items-center gap-2.5">
+          <Link href="/" className="inline-flex items-center gap-2.5">
             <span className="brand-mark flex size-9 items-center justify-center rounded-lg text-xs font-semibold text-primary-foreground">
               CL
             </span>

@@ -116,6 +116,28 @@ export function RecordBillForm({
             placeholder="Optional bill notes"
           />
         </div>
+        <div className="space-y-2 sm:col-span-2">
+          <Label htmlFor="whtTaxRateId">WHT deducted from vendor</Label>
+          <select
+            id="whtTaxRateId"
+            name="whtTaxRateId"
+            className={fieldClassName}
+            defaultValue=""
+          >
+            <option value="">No WHT</option>
+            {taxRates
+              .filter((rate) => rate.isActive && rate.taxType === "WHT")
+              .map((rate) => (
+                <option key={rate.id} value={rate.id}>
+                  {rate.code} ({rate.ratePercent}%)
+                </option>
+              ))}
+          </select>
+          <p className="text-xs text-muted-foreground">
+            VAT increases the bill. WHT reduces the amount payable and credits
+            WHT Payable.
+          </p>
+        </div>
       </div>
 
       <ExpenseAttachmentField />
@@ -225,7 +247,7 @@ export function RecordBillForm({
                 .filter((rate) => rate.isActive)
                 .map((rate) => (
                   <option key={rate.id} value={rate.id}>
-                    {rate.code} ({rate.ratePercent}%)
+                    {rate.code} · {rate.taxType} ({rate.ratePercent}%)
                   </option>
                 ))}
             </select>
@@ -257,7 +279,19 @@ export function RecordBillForm({
         </p>
       ) : null}
       {state.ok && state.message ? (
-        <p className="text-sm text-muted-foreground">{state.message}</p>
+        <p className="text-sm text-muted-foreground">
+          {state.message}{" "}
+          {state.documentId ? (
+            <a
+              className="underline"
+              href={`/api/pdf/bill/${state.documentId}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Download PDF
+            </a>
+          ) : null}
+        </p>
       ) : null}
 
       <Button type="submit" disabled={pending || !expenseAccounts.length}>

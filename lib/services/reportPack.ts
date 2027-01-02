@@ -13,6 +13,7 @@ import {
   buildTrialBalance,
   resolveFiscalYearStart,
 } from "@/lib/services/reportService";
+import { buildStatutoryStatements } from "@/lib/services/statutoryReportService";
 
 function toUtcDate(date: Date): Date {
   return new Date(
@@ -31,7 +32,7 @@ export async function gatherReportPack(
 
   const org = await prisma.organization.findUniqueOrThrow({
     where: { id: organizationId },
-    select: { name: true, baseCurrency: true },
+    select: { name: true, legalName: true, baseCurrency: true },
   });
 
   const [
@@ -41,6 +42,7 @@ export async function gatherReportPack(
     cashFlow,
     arAging,
     apAging,
+    statutory,
   ] = await Promise.all([
     buildTrialBalance(organizationId, toDate, "ADJUSTED"),
     buildProfitAndLoss(organizationId, { from: fromDate, to: toDate }),
@@ -48,10 +50,11 @@ export async function gatherReportPack(
     buildCashFlow(organizationId, { from: fromDate, to: toDate }),
     buildArAgingReport(organizationId, toDate),
     buildApAgingReport(organizationId, toDate),
+    buildStatutoryStatements(organizationId, fromDate, toDate),
   ]);
 
   return {
-    orgName: org.name,
+    orgName: org.legalName?.trim() || org.name,
     currency: org.baseCurrency,
     from: fromDate.toISOString().slice(0, 10),
     to: toDate.toISOString().slice(0, 10),
@@ -61,5 +64,6 @@ export async function gatherReportPack(
     cashFlow,
     arAging,
     apAging,
+    statutory,
   };
 }

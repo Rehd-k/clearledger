@@ -99,7 +99,8 @@ export default async function PurchasesPage() {
             <CardHeader>
               <CardTitle>Vendor bills</CardTitle>
               <CardDescription>
-                {bills.length} bill{bills.length === 1 ? "" : "s"}
+                {bills.length} bill{bills.length === 1 ? "" : "s"} · click
+                number for PDF
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -143,7 +144,8 @@ export default async function PurchasesPage() {
               <CardHeader>
                 <CardTitle>Record vendor bill</CardTitle>
                 <CardDescription>
-                  Posts via journalService with AP control-account escape hatch.
+                  VAT increases the bill. Optional WHT reduces the amount
+                  payable and credits WHT Payable.
                 </CardDescription>
               </CardHeader>
               <CardContent>

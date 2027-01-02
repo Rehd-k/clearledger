@@ -2,6 +2,7 @@ import "server-only";
 
 import type { ServiceContext } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { INTERACTIVE_TX } from "@/lib/db/tx";
 import type { ArDocumentStatus } from "@/lib/generated/prisma/enums";
 import {
   addDaysUtc,
@@ -12,6 +13,10 @@ import {
 } from "@/lib/services/arApMath";
 import { auditService } from "@/lib/services/auditService";
 import { allocateDocumentNumber } from "@/lib/services/documentSequenceService";
+import {
+  applyDocumentWht,
+  resolveLineTaxDrafts,
+} from "@/lib/services/taxDrafts";
 import {
   createAndPost,
   type JournalLineInput,
@@ -45,6 +50,7 @@ export type InvoiceDto = {
   currency: string;
   subtotal: string;
   taxTotal: string;
+  whtTotal: string;
   total: string;
   amountPaid: string;
   balanceDue: string;
@@ -62,6 +68,7 @@ export type IssueInvoiceInput = {
   dueDate?: Date;
   notes?: string | null;
   lines: LineDraft[];
+  whtTaxRateId?: string | null;
   idempotencyKey?: string | null;
 };
 
@@ -75,6 +82,7 @@ function mapInvoice(row: {
   currency: string;
   subtotal: { toString(): string };
   taxTotal: { toString(): string };
+  whtTotal: { toString(): string };
   total: { toString(): string };
   amountPaid: { toString(): string };
   balanceDue: { toString(): string };
@@ -115,6 +123,7 @@ function mapInvoice(row: {
     currency: row.currency,
     subtotal: formatMoney(row.subtotal.toString(), 4),
     taxTotal: formatMoney(row.taxTotal.toString(), 4),
+    whtTotal: formatMoney(row.whtTotal.toString(), 4),
     total: formatMoney(row.total.toString(), 4),
     amountPaid: formatMoney(row.amountPaid.toString(), 4),
     balanceDue: formatMoney(row.balanceDue.toString(), 4),
@@ -196,9 +205,20 @@ export async function listArAging(organizationId: string): Promise<InvoiceDto[]>
 
 export async function issueInvoice(ctx: ServiceContext, input: IssueInvoiceInput) {
   const issueDate = toDateOnly(input.issueDate);
-  const computed = computeDocumentLines(input.lines);
 
   return prisma.$transaction(async (tx) => {
+    const resolvedLines = await resolveLineTaxDrafts(
+      ctx.organizationId,
+      input.lines,
+      tx,
+    );
+    const computed = await applyDocumentWht(
+      computeDocumentLines(resolvedLines, "SALE"),
+      ctx.organizationId,
+      input.whtTaxRateId,
+      "SALE",
+      tx,
+    );
     const contact = await tx.contact.findFirst({
       where: {
         id: input.contactId,
@@ -288,7 +308,7 @@ export async function issueInvoice(ctx: ServiceContext, input: IssueInvoiceInput
         line.glAccountId,
         (revenueByAccount.get(line.glAccountId) ?? money(0)).plus(line.lineSubtotal),
       );
-      if (!line.taxAmount.isZero()) {
+      if (!line.vatAmount.isZero()) {
         const rate = line.taxRateId ? taxById.get(line.taxRateId) : null;
         const taxAccountId = rate?.payableAccountId;
         if (!taxAccountId) {
@@ -296,7 +316,7 @@ export async function issueInvoice(ctx: ServiceContext, input: IssueInvoiceInput
         }
         taxByAccount.set(
           taxAccountId,
-          (taxByAccount.get(taxAccountId) ?? money(0)).plus(line.taxAmount),
+          (taxByAccount.get(taxAccountId) ?? money(0)).plus(line.vatAmount),
         );
       }
     }
@@ -340,6 +360,7 @@ export async function issueInvoice(ctx: ServiceContext, input: IssueInvoiceInput
         currency: org.baseCurrency,
         subtotal: computed.subtotal.toFixed(4),
         taxTotal: computed.taxTotal.toFixed(4),
+        whtTotal: computed.whtTotal.toFixed(4),
         total: computed.total.toFixed(4),
         amountPaid: "0.0000",
         balanceDue: computed.total.toFixed(4),
@@ -384,7 +405,7 @@ export async function issueInvoice(ctx: ServiceContext, input: IssueInvoiceInput
     );
 
     return mapInvoice(created);
-  });
+  }, INTERACTIVE_TX);
 }
 
 export async function sumOpenArForContact(

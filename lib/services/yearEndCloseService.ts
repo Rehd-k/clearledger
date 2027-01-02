@@ -3,7 +3,7 @@ import "server-only";
 import type { ServiceContext } from "@/lib/auth/session";
 import {
   fetchAccountBalances,
-  signedOwnBalance,
+  statementOwnAmount,
 } from "@/lib/db/account-balances";
 import { prisma } from "@/lib/db/prisma";
 import { auditService } from "@/lib/services/auditService";
@@ -125,7 +125,7 @@ export async function previewYearEndClose(
 
   for (const row of rows) {
     if (row.category !== "REVENUE" && row.category !== "EXPENSE") continue;
-    const bal = signedOwnBalance(row);
+    const bal = statementOwnAmount(row);
     if (bal.isZero()) continue;
     const line: ClosingPreviewLine = {
       accountId: row.id,
@@ -212,23 +212,25 @@ export async function closeFiscalYear(
   for (const line of preview.revenueLines) {
     const bal = money(line.balance);
     revenueTotal = revenueTotal.plus(bal);
-    // Zero revenue (credit balance) by debiting it.
+    if (bal.isZero()) continue;
+    // Credit-balance revenue is closed by debit; debit-balance contras by credit.
     lines.push({
       accountId: line.accountId,
       description: `Close ${line.code} ${line.name}`,
-      baseDebit: bal.toFixed(4),
-      baseCredit: "0",
+      baseDebit: bal.isPos() ? bal.toFixed(4) : "0",
+      baseCredit: bal.isNeg() ? bal.abs().toFixed(4) : "0",
     });
   }
   for (const line of preview.expenseLines) {
     const bal = money(line.balance);
     expenseTotal = expenseTotal.plus(bal);
-    // Zero expense (debit balance) by crediting it.
+    if (bal.isZero()) continue;
+    // Debit-balance expense is closed by credit; credit-balance contras by debit.
     lines.push({
       accountId: line.accountId,
       description: `Close ${line.code} ${line.name}`,
-      baseDebit: "0",
-      baseCredit: bal.toFixed(4),
+      baseDebit: bal.isNeg() ? bal.abs().toFixed(4) : "0",
+      baseCredit: bal.isPos() ? bal.toFixed(4) : "0",
     });
   }
 

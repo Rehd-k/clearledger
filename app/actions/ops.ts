@@ -55,6 +55,8 @@ export async function seedDemoCompanyAction(
     revalidatePath("/contacts");
     revalidatePath("/catalog");
     revalidatePath("/sales");
+    revalidatePath("/purchases");
+    revalidatePath("/reports");
     revalidatePath("/settings/data");
     revalidatePath("/dashboard");
 
@@ -72,6 +74,7 @@ export async function seedDemoCompanyAction(
       message: `Demo company ready (${parts.join(", ") || "already seeded"}).`,
     };
   } catch (error) {
+    console.error("[seedDemoCompanyAction]", error);
     const message =
       error instanceof Error ? error.message : "DEMO_SEED_FAILED";
     const friendly: Record<string, string> = {

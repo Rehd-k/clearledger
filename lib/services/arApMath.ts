@@ -1,3 +1,4 @@
+import type { TaxType } from "@/lib/generated/prisma/enums";
 import { Decimal, formatMoney, money, sumMoney } from "@/lib/utils/decimal";
 
 export type ComputedLine = {
@@ -6,8 +7,11 @@ export type ComputedLine = {
   quantity: Decimal;
   unitPrice: Decimal;
   taxRateId: string | null;
+  taxType: TaxType | null;
   taxPercent: Decimal;
   taxAmount: Decimal;
+  vatAmount: Decimal;
+  whtAmount: Decimal;
   lineSubtotal: Decimal;
   lineTotal: Decimal;
   glAccountId: string;
@@ -21,11 +25,15 @@ export type LineDraft = {
   unitPrice: string;
   taxRateId?: string | null;
   taxPercent?: string;
+  taxType?: TaxType | null;
   glAccountId: string;
   taxGlAccountId?: string | null;
 };
 
-export function computeDocumentLines(drafts: LineDraft[]) {
+export function computeDocumentLines(
+  drafts: LineDraft[],
+  kind: "SALE" | "PURCHASE" = "SALE",
+) {
   if (!drafts.length) {
     throw new Error("NO_LINES");
   }
@@ -44,16 +52,25 @@ export function computeDocumentLines(drafts: LineDraft[]) {
     if (taxPercent.isNeg()) {
       throw new Error("INVALID_TAX");
     }
+    const taxType = draft.taxType ?? (taxPercent.isZero() ? null : "VAT");
     const taxAmount = lineSubtotal.times(taxPercent).div(100).toDecimalPlaces(4);
-    const lineTotal = lineSubtotal.plus(taxAmount);
+    const vatAmount = taxType === "WHT" ? money(0) : taxAmount;
+    const whtAmount = taxType === "WHT" ? taxAmount : money(0);
+    const lineTotal =
+      kind === "PURCHASE"
+        ? lineSubtotal.plus(vatAmount).minus(whtAmount)
+        : lineSubtotal.plus(vatAmount);
     return {
       description: draft.description.trim(),
       catalogItemId: draft.catalogItemId || null,
       quantity,
       unitPrice,
       taxRateId: draft.taxRateId || null,
+      taxType,
       taxPercent,
       taxAmount,
+      vatAmount,
+      whtAmount,
       lineSubtotal,
       lineTotal,
       glAccountId: draft.glAccountId,
@@ -62,17 +79,29 @@ export function computeDocumentLines(drafts: LineDraft[]) {
   });
 
   const subtotal = sumMoney(lines.map((l) => l.lineSubtotal));
-  const taxTotal = sumMoney(lines.map((l) => l.taxAmount));
-  const total = subtotal.plus(taxTotal);
+  const vatTotal = sumMoney(lines.map((l) => l.vatAmount));
+  const whtTotal = sumMoney(lines.map((l) => l.whtAmount));
+  const taxTotal = vatTotal;
+  const total =
+    kind === "PURCHASE"
+      ? subtotal.plus(vatTotal).minus(whtTotal)
+      : subtotal.plus(vatTotal);
+
+  if (total.isNeg()) {
+    throw new Error("INVALID_TAX");
+  }
 
   return {
     lines,
     subtotal,
+    vatTotal,
+    whtTotal,
     taxTotal,
     total,
     totals: {
       subtotal: formatMoney(subtotal, 4),
       taxTotal: formatMoney(taxTotal, 4),
+      whtTotal: formatMoney(whtTotal, 4),
       total: formatMoney(total, 4),
     },
   };

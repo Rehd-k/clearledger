@@ -10,7 +10,7 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 /** Bump when models are added so hot-reload does not keep a stale client. */
-const PRISMA_SCHEMA_VERSION = "stage12-hardening";
+const PRISMA_SCHEMA_VERSION = "ifrs-sme-reporting-tx";
 
 function createPrismaClient() {
   const connectionString = process.env.DATABASE_URL;
@@ -21,7 +21,11 @@ function createPrismaClient() {
 
   const pool = globalForPrisma.pgPool ?? new Pool({ connectionString });
   const adapter = new PrismaPg(pool);
-  const client = new PrismaClient({ adapter });
+  const client = new PrismaClient({
+    adapter,
+    // Cold-start posting and seed flows exceed the 5s interactive default.
+    transactionOptions: { maxWait: 10_000, timeout: 30_000 },
+  });
 
   if (process.env.NODE_ENV !== "production") {
     globalForPrisma.pgPool = pool;

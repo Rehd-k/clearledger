@@ -152,7 +152,12 @@ export default async function SalesPage() {
                       </a>{" "}
                       · {receipt.contactName} · {receipt.paymentDate}
                     </span>
-                    <span className="tabular-nums">{receipt.amount}</span>
+                    <span className="tabular-nums">
+                      Cash {receipt.amount}
+                      {receipt.whtAmount !== "0.0000"
+                        ? ` · WHT ${receipt.whtAmount}`
+                        : ""}
+                    </span>
                   </div>
                 ))
               ) : (
@@ -168,7 +173,8 @@ export default async function SalesPage() {
               <CardHeader>
                 <CardTitle>Issue invoice</CardTitle>
                 <CardDescription>
-                  Posts Dr AR / Cr Revenue (+ Tax Payable) via journalService.
+                  VAT is added to the invoice total. Optional WHT is withheld on
+                  receipt and posted to WHT Receivable.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -189,7 +195,8 @@ export default async function SalesPage() {
               <CardHeader>
                 <CardTitle>Record receipt</CardTitle>
                 <CardDescription>
-                  Partial or full allocation · Dr Bank / Cr AR
+                  Partial or full allocation · cash is net of WHT · Dr Bank +
+                  WHT Receivable / Cr AR
                 </CardDescription>
               </CardHeader>
               <CardContent>

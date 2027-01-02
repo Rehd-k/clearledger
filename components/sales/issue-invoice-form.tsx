@@ -106,6 +106,28 @@ export function IssueInvoiceForm({
           <Label htmlFor="notes">Notes</Label>
           <input id="notes" name="notes" className={fieldClassName} />
         </div>
+        <div className="space-y-2 sm:col-span-2">
+          <Label htmlFor="whtTaxRateId">WHT withheld by customer</Label>
+          <select
+            id="whtTaxRateId"
+            name="whtTaxRateId"
+            className={fieldClassName}
+            defaultValue=""
+          >
+            <option value="">No WHT</option>
+            {taxRates
+              .filter((rate) => rate.isActive && rate.taxType === "WHT")
+              .map((rate) => (
+                <option key={rate.id} value={rate.id}>
+                  {rate.code} ({rate.ratePercent}%)
+                </option>
+              ))}
+          </select>
+          <p className="text-xs text-muted-foreground">
+            VAT stays on the invoice total. WHT is withheld when the customer
+            pays and is posted to WHT Receivable.
+          </p>
+        </div>
       </div>
 
       <div className="space-y-3">
@@ -215,7 +237,7 @@ export function IssueInvoiceForm({
                 .filter((rate) => rate.isActive)
                 .map((rate) => (
                   <option key={rate.id} value={rate.id}>
-                    {rate.code} ({rate.ratePercent}%)
+                    {rate.code} · {rate.taxType} ({rate.ratePercent}%)
                   </option>
                 ))}
             </select>

@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 
 import { AnalyticsCharts } from "@/components/reports/analytics-charts";
-import { StatementTable } from "@/components/reports/statement-table";
+import { ComparativeStatementTable } from "@/components/reports/comparative-statement-table";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -22,11 +22,9 @@ import {
 } from "@/lib/services/agingService";
 import {
   buildAnalytics,
-  buildBalanceSheet,
-  buildCashFlow,
-  buildProfitAndLoss,
   buildTrialBalance,
 } from "@/lib/services/reportService";
+import { buildStatutoryStatements } from "@/lib/services/statutoryReportService";
 
 /** Session + Prisma reads are request-bound. */
 export const instant = false;
@@ -92,23 +90,16 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   const toIsoDate = toIso(to);
   const variant =
     params.variant === "UNADJUSTED" ? "UNADJUSTED" : "ADJUSTED";
-  const fyStart = fiscalYear.startDate;
 
   const showFull = canStatements || canLimited;
   const showAging = canAging || canStatements;
 
-  const [tb, pnl, bs, cf, analytics, arAging, apAging] = await Promise.all([
+  const [tb, statements, analytics, arAging, apAging] = await Promise.all([
     showFull
       ? buildTrialBalance(ctx.organizationId, to, variant)
       : Promise.resolve(null),
-    showFull
-      ? buildProfitAndLoss(ctx.organizationId, { from, to })
-      : Promise.resolve(null),
-    canStatements
-      ? buildBalanceSheet(ctx.organizationId, to, fyStart)
-      : Promise.resolve(null),
-    canStatements
-      ? buildCashFlow(ctx.organizationId, { from, to })
+    showFull || canStatements
+      ? buildStatutoryStatements(ctx.organizationId, from, to)
       : Promise.resolve(null),
     canStatements
       ? buildAnalytics(ctx.organizationId, { from, to })
@@ -129,7 +120,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
         <div className="space-y-2">
           <h1 className="text-3xl font-semibold tracking-tight">Reports</h1>
           <p className="text-muted-foreground">
-            Defaults to {fiscalYear.name}. Statutory statements from posted
+            Defaults to {fiscalYear.name}. IFRS for SMEs statements from posted
             journals only — charts and exports reconcile to the Trial Balance.
           </p>
         </div>
@@ -145,7 +136,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
               href={`/api/reports/pack?${exportQuery}`}
               className="inline-flex h-8 items-center rounded-lg border px-3 text-sm hover:bg-muted"
             >
-              Report pack PDF
+              Annual statements PDF
             </a>
           </div>
         ) : null}
@@ -209,13 +200,19 @@ export default async function ReportsPage({ searchParams }: PageProps) {
       >
         <TabsList>
           {showFull ? <TabsTrigger value="trial">Trial Balance</TabsTrigger> : null}
-          {showFull ? <TabsTrigger value="pnl">P&amp;L</TabsTrigger> : null}
-          {canStatements ? (
-            <TabsTrigger value="balance">Balance Sheet</TabsTrigger>
+          {showFull ? (
+            <TabsTrigger value="pnl">Income statement</TabsTrigger>
           ) : null}
           {canStatements ? (
-            <TabsTrigger value="cash">Cash Flow</TabsTrigger>
+            <TabsTrigger value="balance">Financial position</TabsTrigger>
           ) : null}
+          {canStatements ? (
+            <TabsTrigger value="equity">Changes in equity</TabsTrigger>
+          ) : null}
+          {canStatements ? (
+            <TabsTrigger value="cash">Cash flows</TabsTrigger>
+          ) : null}
+          {canStatements ? <TabsTrigger value="notes">Notes</TabsTrigger> : null}
           {showAging ? <TabsTrigger value="aging">Aging</TabsTrigger> : null}
           {canStatements ? (
             <TabsTrigger value="analytics">Analytics</TabsTrigger>
@@ -299,87 +296,250 @@ export default async function ReportsPage({ searchParams }: PageProps) {
           </TabsContent>
         ) : null}
 
-        {pnl ? (
+        {statements && showFull ? (
           <TabsContent value="pnl" className="mt-4 space-y-4">
             <Card>
               <CardHeader>
-                <CardTitle>Profit &amp; Loss</CardTitle>
+                <CardTitle>Income statement</CardTitle>
                 <CardDescription>
-                  {pnl.from} → {pnl.to} · Net income {pnl.netIncome}
+                  {statements.identity.legalName} · {statements.identity.entityScope}{" "}
+                  · {statements.incomeStatement.from} to{" "}
+                  {statements.incomeStatement.to} ·{" "}
+                  {statements.identity.presentationCurrency} · Profit{" "}
+                  {statements.incomeStatement.profitForPeriod.current}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
-                <div>
-                  <h3 className="mb-2 text-sm font-medium">
-                    Revenue · {pnl.totalRevenue}
-                  </h3>
-                  <StatementTable lines={pnl.revenue} />
-                </div>
-                <div>
-                  <h3 className="mb-2 text-sm font-medium">
-                    Expenses · {pnl.totalExpenses}
-                  </h3>
-                  <StatementTable lines={pnl.expenses} />
-                </div>
+                <ComparativeStatementTable
+                  lines={statements.incomeStatement.revenue}
+                  currentLabel={statements.incomeStatement.to}
+                  priorLabel={statements.incomeStatement.priorTo}
+                />
+                {statements.incomeStatement.costOfSales.length ? (
+                  <ComparativeStatementTable
+                    lines={statements.incomeStatement.costOfSales}
+                    currentLabel={statements.incomeStatement.to}
+                    priorLabel={statements.incomeStatement.priorTo}
+                  />
+                ) : null}
+                <p className="text-sm font-medium">
+                  Gross profit {statements.incomeStatement.grossProfit.current} ·
+                  prior {statements.incomeStatement.grossProfit.prior}
+                </p>
+                <ComparativeStatementTable
+                  lines={statements.incomeStatement.operatingExpenses}
+                  currentLabel={statements.incomeStatement.to}
+                  priorLabel={statements.incomeStatement.priorTo}
+                />
+                {statements.incomeStatement.otherIncome.length ? (
+                  <ComparativeStatementTable
+                    lines={statements.incomeStatement.otherIncome}
+                    currentLabel={statements.incomeStatement.to}
+                    priorLabel={statements.incomeStatement.priorTo}
+                  />
+                ) : null}
+                {statements.incomeStatement.financeCosts.length ? (
+                  <ComparativeStatementTable
+                    lines={statements.incomeStatement.financeCosts}
+                    currentLabel={statements.incomeStatement.to}
+                    priorLabel={statements.incomeStatement.priorTo}
+                  />
+                ) : null}
+                <p className="text-sm font-medium">
+                  Profit before tax{" "}
+                  {statements.incomeStatement.profitBeforeTax.current} · prior{" "}
+                  {statements.incomeStatement.profitBeforeTax.prior}
+                </p>
+                {statements.incomeStatement.taxExpense.length ? (
+                  <ComparativeStatementTable
+                    lines={statements.incomeStatement.taxExpense}
+                    currentLabel={statements.incomeStatement.to}
+                    priorLabel={statements.incomeStatement.priorTo}
+                  />
+                ) : null}
+                <p className="text-sm font-medium">
+                  Profit for the period{" "}
+                  {statements.incomeStatement.profitForPeriod.current} · prior{" "}
+                  {statements.incomeStatement.profitForPeriod.prior}
+                </p>
               </CardContent>
             </Card>
           </TabsContent>
         ) : null}
 
-        {bs ? (
+        {statements && canStatements ? (
           <TabsContent value="balance" className="mt-4">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  Balance Sheet
-                  <Badge variant={bs.balanced ? "secondary" : "destructive"}>
-                    {bs.balanced ? "Assets = L+E" : "Does not balance"}
+                  Statement of financial position
+                  <Badge
+                    variant={
+                      statements.financialPosition.balanced
+                        ? "secondary"
+                        : "destructive"
+                    }
+                  >
+                    {statements.financialPosition.balanced
+                      ? "Balanced"
+                      : "Does not balance"}
                   </Badge>
                 </CardTitle>
                 <CardDescription>
-                  As of {bs.asOf} · FY from {bs.from} · Assets {bs.totalAssets} ·
-                  L+E {bs.liabilitiesAndEquity}
+                  {statements.identity.legalName} · {statements.identity.entityScope}{" "}
+                  · As at {statements.financialPosition.asOf} · comparative{" "}
+                  {statements.financialPosition.priorAsOf} ·{" "}
+                  {statements.identity.rounding}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="grid gap-6 lg:grid-cols-3">
+              <CardContent className="space-y-6">
                 <div>
-                  <h3 className="mb-2 text-sm font-medium">
-                    Assets · {bs.totalAssets}
-                  </h3>
-                  <StatementTable lines={bs.assets} />
+                  <h3 className="mb-2 text-sm font-medium">Current assets</h3>
+                  <ComparativeStatementTable
+                    lines={statements.financialPosition.currentAssets}
+                    currentLabel={statements.financialPosition.asOf}
+                    priorLabel={statements.financialPosition.priorAsOf}
+                  />
                 </div>
                 <div>
-                  <h3 className="mb-2 text-sm font-medium">
-                    Liabilities · {bs.totalLiabilities}
-                  </h3>
-                  <StatementTable lines={bs.liabilities} />
+                  <h3 className="mb-2 text-sm font-medium">Non-current assets</h3>
+                  <ComparativeStatementTable
+                    lines={statements.financialPosition.nonCurrentAssets}
+                    currentLabel={statements.financialPosition.asOf}
+                    priorLabel={statements.financialPosition.priorAsOf}
+                  />
                 </div>
+                <p className="text-sm font-medium">
+                  Total current assets{" "}
+                  {statements.financialPosition.totalCurrentAssets.current}
+                </p>
+                <p className="text-sm font-medium">
+                  Total assets {statements.financialPosition.totalAssets.current}
+                </p>
+                <div>
+                  <h3 className="mb-2 text-sm font-medium">Current liabilities</h3>
+                  <ComparativeStatementTable
+                    lines={statements.financialPosition.currentLiabilities}
+                    currentLabel={statements.financialPosition.asOf}
+                    priorLabel={statements.financialPosition.priorAsOf}
+                  />
+                </div>
+                <p className="text-sm font-medium">
+                  Total current liabilities{" "}
+                  {statements.financialPosition.totalCurrentLiabilities.current}
+                </p>
                 <div>
                   <h3 className="mb-2 text-sm font-medium">
-                    Equity · {bs.totalEquity}
+                    Non-current liabilities
                   </h3>
-                  <StatementTable lines={bs.equity} />
+                  <ComparativeStatementTable
+                    lines={statements.financialPosition.nonCurrentLiabilities}
+                    currentLabel={statements.financialPosition.asOf}
+                    priorLabel={statements.financialPosition.priorAsOf}
+                  />
+                </div>
+                <p className="text-sm font-medium">
+                  Total liabilities{" "}
+                  {statements.financialPosition.totalLiabilities.current}
+                </p>
+                <div>
+                  <h3 className="mb-2 text-sm font-medium">Equity</h3>
+                  <ComparativeStatementTable
+                    lines={statements.financialPosition.equity}
+                    currentLabel={statements.financialPosition.asOf}
+                    priorLabel={statements.financialPosition.priorAsOf}
+                  />
+                </div>
+                <p className="text-sm font-medium">
+                  Total equity {statements.financialPosition.totalEquity.current}
+                </p>
+                <p className="text-sm font-medium">
+                  Total liabilities and equity{" "}
+                  {statements.financialPosition.totalLiabilitiesAndEquity.current}
+                </p>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        ) : null}
+
+        {statements && canStatements ? (
+          <TabsContent value="equity" className="mt-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Statement of changes in equity</CardTitle>
+                <CardDescription>
+                  {statements.identity.legalName} · {statements.identity.entityScope}{" "}
+                  · {statements.changesInEquity.from} to{" "}
+                  {statements.changesInEquity.to} · comparative{" "}
+                  {statements.changesInEquity.priorFrom} to{" "}
+                  {statements.changesInEquity.priorTo}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-left text-sm">
+                    <thead className="border-b text-muted-foreground">
+                      <tr>
+                        <th className="py-2 pr-3 font-medium">Line</th>
+                        <th className="py-2 pr-3 text-right font-medium">Capital</th>
+                        <th className="py-2 pr-3 text-right font-medium">
+                          Retained earnings
+                        </th>
+                        <th className="py-2 pr-3 text-right font-medium">Drawings</th>
+                        <th className="py-2 pr-3 text-right font-medium">Total</th>
+                        <th className="py-2 text-right font-medium">Prior total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {statements.changesInEquity.rows.map((row) => (
+                        <tr key={row.key} className="border-b last:border-0">
+                          <td className="py-1.5 pr-3">{row.label}</td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums">
+                            {row.shareCapital.current}
+                          </td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums">
+                            {row.retainedEarnings.current}
+                          </td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums">
+                            {row.drawings.current}
+                          </td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums">
+                            {row.total.current}
+                          </td>
+                          <td className="py-1.5 text-right tabular-nums">
+                            {row.total.prior}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </CardContent>
             </Card>
           </TabsContent>
         ) : null}
 
-        {cf ? (
+        {statements && canStatements ? (
           <TabsContent value="cash" className="mt-4">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  Cash Flow (Indirect)
-                  <Badge variant={cf.reconciled ? "secondary" : "outline"}>
-                    {cf.reconciled
+                  Statement of cash flows
+                  <Badge
+                    variant={
+                      statements.cashFlow.reconciled ? "secondary" : "outline"
+                    }
+                  >
+                    {statements.cashFlow.reconciled
                       ? "Reconciles to cash"
                       : "Model vs cash delta differs"}
                   </Badge>
                 </CardTitle>
                 <CardDescription>
-                  {cf.from} → {cf.to} · Opening {cf.openingCash} · Closing{" "}
-                  {cf.closingCash} · Net change {cf.netCashChange}
+                  {statements.identity.legalName} · {statements.identity.entityScope}{" "}
+                  · {statements.cashFlow.from} to {statements.cashFlow.to} · Opening{" "}
+                  {statements.cashFlow.openingCash.current} · Closing{" "}
+                  {statements.cashFlow.closingCash.current}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -389,24 +549,74 @@ export default async function ReportsPage({ searchParams }: PageProps) {
                       <tr>
                         <th className="py-2 pr-3 font-medium">Section</th>
                         <th className="py-2 pr-3 font-medium">Line</th>
-                        <th className="py-2 font-medium text-right">Amount</th>
+                        <th className="py-2 pr-3 text-right font-medium">
+                          Current
+                        </th>
+                        <th className="py-2 text-right font-medium">Prior</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {cf.lines.map((line) => (
+                      {statements.cashFlow.lines.map((line) => (
                         <tr key={line.key} className="border-b last:border-0">
-                          <td className="py-1.5 pr-3 capitalize">
-                            {line.section}
-                          </td>
+                          <td className="py-1.5 pr-3 capitalize">{line.section}</td>
                           <td className="py-1.5 pr-3">{line.label}</td>
+                          <td className="py-1.5 pr-3 text-right tabular-nums">
+                            {line.current}
+                          </td>
                           <td className="py-1.5 text-right tabular-nums">
-                            {line.amount}
+                            {line.prior}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        ) : null}
+
+        {statements && canStatements ? (
+          <TabsContent value="notes" className="mt-4 space-y-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Notes to the financial statements</CardTitle>
+                <CardDescription>
+                  {statements.identity.framework} · {statements.identity.entityScope}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-sm">
+                <p>{statements.notes.basisOfPreparation}</p>
+                <p>{statements.notes.natureOfOperations}</p>
+                <div>
+                  <h3 className="mb-1 font-medium">Accounting policies</h3>
+                  <p className="whitespace-pre-wrap text-muted-foreground">
+                    {statements.notes.accountingPolicies}
+                  </p>
+                </div>
+                <div>
+                  <h3 className="mb-1 font-medium">Going concern</h3>
+                  <p>{statements.notes.goingConcern}</p>
+                </div>
+                <p>
+                  Cash {statements.notes.cash.current} · Receivables{" "}
+                  {statements.notes.receivables.current} · Payables{" "}
+                  {statements.notes.payables.current} · Tax receivable{" "}
+                  {statements.notes.taxReceivable.current} · Tax payable{" "}
+                  {statements.notes.taxPayable.current}
+                </p>
+                <p className="text-muted-foreground">{statements.notes.limitation}</p>
+                {statements.fiveYearSummary.years.length ? (
+                  <div>
+                    <h3 className="mb-1 font-medium">Five-year financial summary</h3>
+                    {statements.fiveYearSummary.years.map((year) => (
+                      <p key={year.label}>
+                        {year.label}: revenue {year.revenue} · profit {year.profit} ·
+                        assets {year.totalAssets}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
           </TabsContent>

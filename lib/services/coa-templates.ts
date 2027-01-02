@@ -1,5 +1,9 @@
+import { defaultClassification } from "@/lib/accounting/classification";
 import type {
   AccountCategory,
+  CashFlowClass,
+  IncomeClass,
+  LiquidityClass,
   NormalBalance,
 } from "@/lib/generated/prisma/enums";
 
@@ -17,6 +21,9 @@ export type CoaTemplateNode = {
   category: AccountCategory;
   subCategory?: string;
   normalBalance: NormalBalance;
+  liquidityClass?: LiquidityClass;
+  cashFlowClass?: CashFlowClass;
+  incomeClass?: IncomeClass | null;
   isSystemAccount?: boolean;
   allowDirectPosting?: boolean;
   description?: string;
@@ -32,6 +39,25 @@ export type CoaTemplate = {
 
 const normalFor = (category: AccountCategory): NormalBalance =>
   category === "ASSET" || category === "EXPENSE" ? "DEBIT" : "CREDIT";
+
+function withClassification(
+  node: CoaTemplateNode,
+): CoaTemplateNode {
+  const defaults = defaultClassification({
+    category: node.category,
+    subCategory: node.subCategory,
+    name: node.name,
+    code: node.code,
+  });
+  return {
+    ...node,
+    liquidityClass: node.liquidityClass ?? defaults.liquidityClass,
+    cashFlowClass: node.cashFlowClass ?? defaults.cashFlowClass,
+    incomeClass:
+      node.incomeClass === undefined ? defaults.incomeClass : node.incomeClass,
+    children: node.children?.map(withClassification),
+  };
+}
 
 function head(
   code: string,
@@ -61,11 +87,14 @@ function leaf(
     code,
     name,
     category,
-    normalBalance: normalFor(category),
+    normalBalance: opts?.normalBalance ?? normalFor(category),
     allowDirectPosting: opts?.allowDirectPosting ?? true,
     isSystemAccount: opts?.isSystemAccount ?? false,
     subCategory: opts?.subCategory,
     description: opts?.description,
+    liquidityClass: opts?.liquidityClass,
+    cashFlowClass: opts?.cashFlowClass,
+    incomeClass: opts?.incomeClass,
   };
 }
 
@@ -74,8 +103,11 @@ function systemControls(): {
   undepositedFunds: CoaTemplateNode;
   accountsReceivable: CoaTemplateNode;
   taxReceivable: CoaTemplateNode;
+  whtReceivable: CoaTemplateNode;
   accountsPayable: CoaTemplateNode;
   taxPayable: CoaTemplateNode;
+  whtPayable: CoaTemplateNode;
+  incomeTaxPayable: CoaTemplateNode;
   retainedEarnings: CoaTemplateNode;
   netSalariesPayable: CoaTemplateNode;
   pensionPayable: CoaTemplateNode;
@@ -84,6 +116,7 @@ function systemControls(): {
     undepositedFunds: leaf("1110", "Undeposited Funds", "ASSET", {
       isSystemAccount: true,
       subCategory: "Cash",
+      cashFlowClass: "CASH_EQUIVALENT",
       description: "System clearing account for undeposited receipts.",
     }),
     accountsReceivable: leaf("1200", "Accounts Receivable", "ASSET", {
@@ -97,6 +130,11 @@ function systemControls(): {
       subCategory: "Tax",
       description: "System input-tax / VAT receivable control account.",
     }),
+    whtReceivable: leaf("1220", "WHT Receivable", "ASSET", {
+      isSystemAccount: true,
+      subCategory: "Tax",
+      description: "Withholding tax suffered / receivable.",
+    }),
     accountsPayable: leaf("2100", "Accounts Payable", "LIABILITY", {
       isSystemAccount: true,
       allowDirectPosting: false,
@@ -106,7 +144,17 @@ function systemControls(): {
     taxPayable: leaf("2200", "Tax Payable", "LIABILITY", {
       isSystemAccount: true,
       subCategory: "Tax",
-      description: "System tax payable control account.",
+      description: "System VAT / tax payable control account.",
+    }),
+    whtPayable: leaf("2210", "WHT Payable", "LIABILITY", {
+      isSystemAccount: true,
+      subCategory: "Tax",
+      description: "Withholding tax deducted and payable to FIRS.",
+    }),
+    incomeTaxPayable: leaf("2220", "Income Tax Payable", "LIABILITY", {
+      isSystemAccount: true,
+      subCategory: "Tax",
+      description: "Current income tax payable.",
     }),
     retainedEarnings: leaf("3200", "Retained Earnings", "EQUITY", {
       isSystemAccount: true,
@@ -156,6 +204,7 @@ const STANDARD_SME: CoaTemplate = {
             ),
             sys.accountsReceivable,
             sys.taxReceivable,
+            sys.whtReceivable,
             leaf("1300", "Inventory", "ASSET", { subCategory: "Inventory" }),
             leaf("1400", "Prepaid Expenses", "ASSET", {
               subCategory: "Prepayments",
@@ -187,6 +236,8 @@ const STANDARD_SME: CoaTemplate = {
           [
             sys.accountsPayable,
             sys.taxPayable,
+            sys.whtPayable,
+            sys.incomeTaxPayable,
             leaf("2300", "Accrued Expenses", "LIABILITY"),
             sys.netSalariesPayable,
             sys.pensionPayable,
@@ -218,10 +269,18 @@ const STANDARD_SME: CoaTemplate = {
             leaf("5220", "Rent Expense", "EXPENSE"),
             leaf("5230", "Utilities", "EXPENSE"),
             leaf("5240", "Office Supplies", "EXPENSE"),
-            leaf("5250", "Depreciation Expense", "EXPENSE"),
+            leaf("5250", "Depreciation Expense", "EXPENSE", {
+              cashFlowClass: "NON_CASH",
+            }),
+            leaf("5260", "Finance Costs", "EXPENSE", {
+              incomeClass: "FINANCE_COST",
+            }),
           ],
           { subCategory: "Operating" },
         ),
+        leaf("5900", "Income Tax Expense", "EXPENSE", {
+          incomeClass: "TAX_EXPENSE",
+        }),
       ]),
     ];
   })(),
@@ -245,27 +304,48 @@ const SERVICE_BUSINESS: CoaTemplate = {
           ]),
           sys.accountsReceivable,
           sys.taxReceivable,
-          leaf("1400", "Prepaid Expenses", "ASSET"),
+          sys.whtReceivable,
+          leaf("1400", "Prepaid Expenses", "ASSET", {
+            subCategory: "Prepayments",
+          }),
           leaf("1450", "Work in Progress", "ASSET", {
             subCategory: "Services",
           }),
         ]),
         head("1500", "Non-Current Assets", "ASSET", [
-          leaf("1510", "Furniture & Equipment", "ASSET"),
+          leaf("1510", "Furniture & Equipment", "ASSET", {
+            subCategory: "Fixed Assets",
+          }),
           leaf("1520", "Accumulated Depreciation", "ASSET", {
+            subCategory: "Fixed Assets",
             normalBalance: "CREDIT",
+            cashFlowClass: "NON_CASH",
           }),
         ]),
       ]),
       head("2000", "Liabilities", "LIABILITY", [
-        sys.accountsPayable,
-        sys.taxPayable,
-        sys.netSalariesPayable,
-        sys.pensionPayable,
+        head(
+          "2005",
+          "Current Liabilities",
+          "LIABILITY",
+          [
+            sys.accountsPayable,
+            sys.taxPayable,
+            sys.whtPayable,
+            sys.incomeTaxPayable,
+            sys.netSalariesPayable,
+            sys.pensionPayable,
+          ],
+          { subCategory: "Current" },
+        ),
+        leaf("2500", "Long-Term Loans", "LIABILITY", {
+          subCategory: "Non-Current",
+        }),
       ]),
       head("3000", "Equity", "EQUITY", [
-        leaf("3100", "Owner's Equity", "EQUITY"),
+        leaf("3100", "Owner's Equity / Share Capital", "EQUITY"),
         sys.retainedEarnings,
+        leaf("3300", "Owner Drawings", "EQUITY", { normalBalance: "DEBIT" }),
       ]),
       head("4000", "Revenue", "REVENUE", [
         leaf("4100", "Professional Fees", "REVENUE"),
@@ -280,7 +360,13 @@ const SERVICE_BUSINESS: CoaTemplate = {
           leaf("5230", "Software & Subscriptions", "EXPENSE"),
           leaf("5240", "Travel & Entertainment", "EXPENSE"),
           leaf("5250", "Professional Development", "EXPENSE"),
+          leaf("5260", "Finance Costs", "EXPENSE", {
+            incomeClass: "FINANCE_COST",
+          }),
         ]),
+        leaf("5900", "Income Tax Expense", "EXPENSE", {
+          incomeClass: "TAX_EXPENSE",
+        }),
       ]),
     ];
   })(),
@@ -296,36 +382,62 @@ const RETAIL_TRADING: CoaTemplate = {
       head("1000", "Assets", "ASSET", [
         head("1100", "Current Assets", "ASSET", [
           head("1105", "Cash and Bank", "ASSET", [
-            leaf("1101", "Petty Cash", "ASSET"),
-            leaf("1102", "Operating Bank Account", "ASSET"),
-            leaf("1103", "Merchant Settlement Account", "ASSET"),
+            leaf("1101", "Petty Cash", "ASSET", { subCategory: "Cash" }),
+            leaf("1102", "Operating Bank Account", "ASSET", {
+              subCategory: "Cash",
+            }),
+            leaf("1103", "Merchant Settlement Account", "ASSET", {
+              subCategory: "Cash",
+            }),
             sys.undepositedFunds,
           ]),
           sys.accountsReceivable,
           sys.taxReceivable,
+          sys.whtReceivable,
           head("1300", "Inventory", "ASSET", [
-            leaf("1310", "Merchandise Inventory", "ASSET"),
-            leaf("1320", "Goods in Transit", "ASSET"),
+            leaf("1310", "Merchandise Inventory", "ASSET", {
+              subCategory: "Inventory",
+            }),
+            leaf("1320", "Goods in Transit", "ASSET", {
+              subCategory: "Inventory",
+            }),
           ]),
         ]),
         head("1500", "Non-Current Assets", "ASSET", [
-          leaf("1510", "Store Fixtures", "ASSET"),
+          leaf("1510", "Store Fixtures", "ASSET", {
+            subCategory: "Fixed Assets",
+          }),
           leaf("1520", "Accumulated Depreciation", "ASSET", {
+            subCategory: "Fixed Assets",
             normalBalance: "CREDIT",
+            cashFlowClass: "NON_CASH",
           }),
         ]),
       ]),
       head("2000", "Liabilities", "LIABILITY", [
-        sys.accountsPayable,
-        sys.taxPayable,
-        leaf("2300", "Customer Deposits", "LIABILITY"),
-        sys.netSalariesPayable,
-        sys.pensionPayable,
-        leaf("2500", "Bank Loan", "LIABILITY"),
+        head(
+          "2005",
+          "Current Liabilities",
+          "LIABILITY",
+          [
+            sys.accountsPayable,
+            sys.taxPayable,
+            sys.whtPayable,
+            sys.incomeTaxPayable,
+            leaf("2300", "Customer Deposits", "LIABILITY"),
+            sys.netSalariesPayable,
+            sys.pensionPayable,
+          ],
+          { subCategory: "Current" },
+        ),
+        leaf("2500", "Bank Loan", "LIABILITY", {
+          subCategory: "Non-Current",
+        }),
       ]),
       head("3000", "Equity", "EQUITY", [
-        leaf("3100", "Owner's Equity", "EQUITY"),
+        leaf("3100", "Owner's Equity / Share Capital", "EQUITY"),
         sys.retainedEarnings,
+        leaf("3300", "Owner Drawings", "EQUITY", { normalBalance: "DEBIT" }),
       ]),
       head("4000", "Revenue", "REVENUE", [
         leaf("4100", "Product Sales", "REVENUE"),
@@ -347,16 +459,29 @@ const RETAIL_TRADING: CoaTemplate = {
           leaf("5230", "Utilities", "EXPENSE"),
           leaf("5240", "Marketing & Advertising", "EXPENSE"),
           leaf("5250", "Merchant Fees", "EXPENSE"),
+          leaf("5260", "Finance Costs", "EXPENSE", {
+            incomeClass: "FINANCE_COST",
+          }),
         ]),
+        leaf("5900", "Income Tax Expense", "EXPENSE", {
+          incomeClass: "TAX_EXPENSE",
+        }),
       ]),
     ];
   })(),
 };
 
+function classifyTemplate(template: CoaTemplate): CoaTemplate {
+  return {
+    ...template,
+    roots: template.roots.map(withClassification),
+  };
+}
+
 export const COA_TEMPLATES: Record<CoaTemplateId, CoaTemplate> = {
-  STANDARD_SME,
-  SERVICE_BUSINESS,
-  RETAIL_TRADING,
+  STANDARD_SME: classifyTemplate(STANDARD_SME),
+  SERVICE_BUSINESS: classifyTemplate(SERVICE_BUSINESS),
+  RETAIL_TRADING: classifyTemplate(RETAIL_TRADING),
 };
 
 export function listCoaTemplates(): CoaTemplate[] {

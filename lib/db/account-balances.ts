@@ -1,6 +1,12 @@
 import "server-only";
 
-import type { AccountCategory, NormalBalance } from "@/lib/generated/prisma/enums";
+import type {
+  AccountCategory,
+  CashFlowClass,
+  IncomeClass,
+  LiquidityClass,
+  NormalBalance,
+} from "@/lib/generated/prisma/enums";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { Decimal } from "@/lib/utils/decimal";
@@ -14,6 +20,9 @@ export type AccountBalanceRow = {
   category: AccountCategory;
   subCategory: string | null;
   normalBalance: NormalBalance;
+  liquidityClass: LiquidityClass;
+  cashFlowClass: CashFlowClass;
+  incomeClass: IncomeClass | null;
   parentId: string | null;
   depth: number;
   isSystemAccount: boolean;
@@ -87,6 +96,9 @@ export async function fetchAccountBalances(
         a.category,
         a."subCategory",
         a."normalBalance",
+        a."liquidityClass",
+        a."cashFlowClass",
+        a."incomeClass",
         a."parentId",
         a.depth,
         a."isSystemAccount",
@@ -108,6 +120,9 @@ export async function fetchAccountBalances(
         child.category,
         child."subCategory",
         child."normalBalance",
+        child."liquidityClass",
+        child."cashFlowClass",
+        child."incomeClass",
         child."parentId",
         child.depth,
         child."isSystemAccount",
@@ -178,6 +193,9 @@ export async function fetchAccountBalances(
       t.category,
       t."subCategory",
       t."normalBalance",
+      t."liquidityClass",
+      t."cashFlowClass",
+      t."incomeClass",
       t."parentId",
       t.depth,
       t."isSystemAccount",
@@ -224,4 +242,32 @@ export function signedOwnBalance(row: {
     return row.ownDebit.minus(row.ownCredit);
   }
   return row.ownCredit.minus(row.ownDebit);
+}
+
+/**
+ * Statement presentation amount by category, independent of normalBalance.
+ * Contra accounts (accum. depreciation, drawings, sales returns) therefore
+ * reduce the related total instead of inflating it.
+ * Assets/expenses: debit − credit. Liabilities/equity/revenue: credit − debit.
+ */
+export function statementOwnAmount(row: {
+  category: AccountCategory;
+  ownDebit: Decimal;
+  ownCredit: Decimal;
+}): Decimal {
+  if (row.category === "ASSET" || row.category === "EXPENSE") {
+    return row.ownDebit.minus(row.ownCredit);
+  }
+  return row.ownCredit.minus(row.ownDebit);
+}
+
+export function statementRolledAmount(row: {
+  category: AccountCategory;
+  rolledDebit: Decimal;
+  rolledCredit: Decimal;
+}): Decimal {
+  if (row.category === "ASSET" || row.category === "EXPENSE") {
+    return row.rolledDebit.minus(row.rolledCredit);
+  }
+  return row.rolledCredit.minus(row.rolledDebit);
 }

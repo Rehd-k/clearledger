@@ -51,8 +51,8 @@ export default async function TaxRatesPage() {
       <div className="space-y-2">
         <h1 className="text-3xl font-semibold tracking-tight">Tax rates</h1>
         <p className="text-muted-foreground">
-          Configure VAT and WHT rates linked to Tax Payable and Tax Receivable
-          GL accounts.
+          VAT is added to invoice and bill totals. WHT is withheld: vendor bills
+          credit WHT Payable, and customer receipts debit WHT Receivable.
         </p>
       </div>
 
@@ -73,8 +73,8 @@ export default async function TaxRatesPage() {
           <CardHeader>
             <CardTitle>Add tax rate</CardTitle>
             <CardDescription>
-              Prefer system accounts 2200 Tax Payable and 1210 Tax Receivable
-              when present.
+              VAT: 2200 Tax Payable and 1210 Tax Receivable. WHT: 2210 WHT
+              Payable and 1220 WHT Receivable.
             </CardDescription>
           </CardHeader>
           <CardContent>

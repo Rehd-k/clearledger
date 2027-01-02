@@ -21,6 +21,7 @@ export type InvoicePdfData = {
   notes: string | null;
   subtotal: string;
   taxTotal: string;
+  whtTotal: string;
   total: string;
   amountPaid: string;
   balanceDue: string;
@@ -113,8 +114,12 @@ export function InvoiceDocument({ data }: { data: InvoicePdfData }) {
             <Text>{data.subtotal}</Text>
           </View>
           <View style={styles.totalLine}>
-            <Text>Tax</Text>
+            <Text>VAT</Text>
             <Text>{data.taxTotal}</Text>
+          </View>
+          <View style={styles.totalLine}>
+            <Text>WHT (withheld on receipt)</Text>
+            <Text>{data.whtTotal}</Text>
           </View>
           <View style={styles.totalLine}>
             <Text style={{ fontWeight: 700 }}>Total</Text>

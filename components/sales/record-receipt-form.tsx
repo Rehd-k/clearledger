@@ -104,6 +104,10 @@ export function RecordReceiptForm({
 
       <div className="space-y-2">
         <Label>Allocate to open invoices</Label>
+        <p className="text-xs text-muted-foreground">
+          Enter the AR amount settled. If the invoice has WHT, cash received is
+          the allocation minus the proportional withholding tax.
+        </p>
         {invoices.length ? (
           <div className="space-y-2">
             {invoices.map((invoice) => (

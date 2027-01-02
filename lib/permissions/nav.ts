@@ -70,6 +70,11 @@ export const WORKSPACE_NAV: NavItem[] = [
     ],
   },
   {
+    href: "/settings/organisation",
+    label: "Organisation",
+    anyOf: [PERMISSIONS.MASTER_DATA_VIEW, PERMISSIONS.MASTER_DATA_MANAGE],
+  },
+  {
     href: "/settings/tax",
     label: "Tax rates",
     anyOf: [PERMISSIONS.MASTER_DATA_VIEW, PERMISSIONS.MASTER_DATA_MANAGE],

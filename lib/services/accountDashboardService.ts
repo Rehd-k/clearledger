@@ -95,6 +95,9 @@ export type AccountDashboardDto = {
     category: AccountCategory;
     subCategory: string | null;
     normalBalance: NormalBalance;
+    liquidityClass: string;
+    cashFlowClass: string;
+    incomeClass: string | null;
     parentId: string | null;
     depth: number;
     isSystemAccount: boolean;
@@ -278,6 +281,9 @@ export async function getAccountDashboard(
       category: true,
       subCategory: true,
       normalBalance: true,
+      liquidityClass: true,
+      cashFlowClass: true,
+      incomeClass: true,
       parentId: true,
       depth: true,
       isSystemAccount: true,

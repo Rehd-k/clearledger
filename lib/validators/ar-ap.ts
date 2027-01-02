@@ -33,6 +33,7 @@ export const issueInvoiceSchema = z.object({
     .nullable(),
   notes: z.string().trim().max(1000).optional().nullable(),
   lines: z.array(lineSchema).min(1),
+  whtTaxRateId: optionalId,
   idempotencyKey: z.string().trim().max(120).optional().nullable(),
 });
 
@@ -46,6 +47,7 @@ export const recordVendorBillSchema = z.object({
     .nullable(),
   notes: z.string().trim().max(1000).optional().nullable(),
   lines: z.array(lineSchema).min(1),
+  whtTaxRateId: optionalId,
   idempotencyKey: z.string().trim().max(120).optional().nullable(),
 });
 

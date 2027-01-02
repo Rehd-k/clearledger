@@ -13,7 +13,7 @@
 | **CURRENT_STAGE** | `12` |
 | **CURRENT_STAGE_NAME** | Search, Performance & Production Hardening |
 | **CURRENT_STATUS** | `DONE` |
-| **Last updated** | 2026-12-06 |
+| **Last updated** | 2027-01-02 |
 | **Blocked by** | — |
 | **Next action** | Launch / ops: set Sentry DSN, schedule `pnpm db:backup`, run security review if needed. All planned stages complete. |
 
@@ -109,6 +109,7 @@ New financial modules — hardening only.
 | 2026-12-06 | 11 | coding agent | Period transitions + year-end close to RE + lock FY + next FY calendar; stage11-verify OK. | Start Stage 12. |
 | 2026-12-06 | 12 | coding agent | Cmd+K palette, JournalLine.entryDate + indexes, rate limits, Sentry wiring, backup export, demo seed, virtualized GL, backup-db script; stage12-verify OK. | Production ops (Sentry DSN + nightly dumps). |
 | 2026-12-29 | 7+ | coding agent | Banking PDF statement upload: extract Zenith-style lines, review/assign GL accounts, post and match. Fiscal calendar backfill now restores missing months. | Production ops (Sentry DSN + nightly dumps). |
+| 2027-01-02 | 10+ | coding agent | IFRS for SMEs / FRCN first pass: category statement signs, classified CoA, organisation reporting profile, comparative SoFP/income/SCE/cash flows/notes, annual XLSX/PDF pack, VAT vs WHT posting. Probe: `scripts/ifrs-sme-verify.mjs`. | Production ops (Sentry DSN + nightly dumps). Out of this pass: full IFRS, inventory/PPE/lease/FX engines, FIRS returns, FRC filing. |
 
 ---
 

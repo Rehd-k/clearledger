@@ -117,6 +117,9 @@ export async function createAccountAction(
     normalBalance: formData.get("normalBalance"),
     parentId: parentRaw === "" || parentRaw == null ? null : parentRaw,
     allowDirectPosting: formData.get("allowDirectPosting") === "on",
+    liquidityClass: formData.get("liquidityClass") || undefined,
+    cashFlowClass: formData.get("cashFlowClass") || undefined,
+    incomeClass: formData.get("incomeClass") || null,
   });
 
   if (!parsed.success) {
@@ -151,6 +154,9 @@ export async function updateAccountAction(
     description: formData.get("description") || null,
     subCategory: formData.get("subCategory") || null,
     allowDirectPosting: formData.get("allowDirectPosting") === "on",
+    liquidityClass: formData.get("liquidityClass") || undefined,
+    cashFlowClass: formData.get("cashFlowClass") || undefined,
+    incomeClass: formData.get("incomeClass") || null,
   });
 
   if (!parsed.success) {
@@ -160,7 +166,9 @@ export async function updateAccountAction(
   try {
     await updateAccount(ctx, parsed.data);
     revalidatePath("/accounts");
+    revalidatePath(`/accounts/${parsed.data.accountId}`);
     revalidatePath("/canvas");
+    revalidatePath("/reports");
     return { ok: true, message: "Account updated." };
   } catch (error) {
     return { ok: false, code: "ERROR", error: mapAccountError(error) };

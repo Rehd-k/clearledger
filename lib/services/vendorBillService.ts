@@ -2,6 +2,7 @@ import "server-only";
 
 import type { ServiceContext } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { INTERACTIVE_TX } from "@/lib/db/tx";
 import type { ArDocumentStatus } from "@/lib/generated/prisma/enums";
 import {
   addDaysUtc,
@@ -12,6 +13,11 @@ import {
 } from "@/lib/services/arApMath";
 import { auditService } from "@/lib/services/auditService";
 import { allocateDocumentNumber } from "@/lib/services/documentSequenceService";
+import { resolveWhtAccounts } from "@/lib/services/statutoryAccounts";
+import {
+  applyDocumentWht,
+  resolveLineTaxDrafts,
+} from "@/lib/services/taxDrafts";
 import {
   createAndPost,
   type JournalLineInput,
@@ -46,6 +52,7 @@ export type VendorBillDto = {
   currency: string;
   subtotal: string;
   taxTotal: string;
+  whtTotal: string;
   total: string;
   amountPaid: string;
   balanceDue: string;
@@ -63,6 +70,7 @@ export type RecordVendorBillInput = {
   dueDate?: Date;
   notes?: string | null;
   lines: LineDraft[];
+  whtTaxRateId?: string | null;
   idempotencyKey?: string | null;
 };
 
@@ -94,6 +102,7 @@ function mapBill(row: {
   currency: string;
   subtotal: { toString(): string };
   taxTotal: { toString(): string };
+  whtTotal: { toString(): string };
   total: { toString(): string };
   amountPaid: { toString(): string };
   balanceDue: { toString(): string };
@@ -138,6 +147,7 @@ function mapBill(row: {
     currency: row.currency,
     subtotal: formatMoney(row.subtotal.toString(), 4),
     taxTotal: formatMoney(row.taxTotal.toString(), 4),
+    whtTotal: formatMoney(row.whtTotal.toString(), 4),
     total: formatMoney(row.total.toString(), 4),
     amountPaid: formatMoney(row.amountPaid.toString(), 4),
     balanceDue: formatMoney(row.balanceDue.toString(), 4),
@@ -209,9 +219,20 @@ export async function getVendorBill(
 
 export async function recordVendorBill(ctx: ServiceContext, input: RecordVendorBillInput) {
   const billDate = toDateOnly(input.billDate);
-  const computed = computeDocumentLines(input.lines);
 
   return prisma.$transaction(async (tx) => {
+    const resolvedLines = await resolveLineTaxDrafts(
+      ctx.organizationId,
+      input.lines,
+      tx,
+    );
+    const computed = await applyDocumentWht(
+      computeDocumentLines(resolvedLines, "PURCHASE"),
+      ctx.organizationId,
+      input.whtTaxRateId,
+      "PURCHASE",
+      tx,
+    );
     const contact = await tx.contact.findFirst({
       where: {
         id: input.contactId,
@@ -282,17 +303,21 @@ export async function recordVendorBill(ctx: ServiceContext, input: RecordVendorB
       tx,
     );
 
-    // Dr Expense + Dr Tax Receivable / Cr AP
+    // Dr Expense + Dr VAT Receivable / Cr AP (net of WHT) / Cr WHT Payable
     const jeLines: JournalLineInput[] = [];
     const expenseByAccount = new Map<string, ReturnType<typeof money>>();
     const taxByAccount = new Map<string, ReturnType<typeof money>>();
+    const whtPayableTotal = computed.whtTotal;
+    const whtAccounts = computed.whtTotal.isZero()
+      ? null
+      : await resolveWhtAccounts(ctx.organizationId, tx);
 
     for (const line of computed.lines) {
       expenseByAccount.set(
         line.glAccountId,
         (expenseByAccount.get(line.glAccountId) ?? money(0)).plus(line.lineSubtotal),
       );
-      if (!line.taxAmount.isZero()) {
+      if (!line.vatAmount.isZero()) {
         const rate = line.taxRateId ? taxById.get(line.taxRateId) : null;
         const taxAccountId = rate?.receivableAccountId;
         if (!taxAccountId) {
@@ -300,7 +325,7 @@ export async function recordVendorBill(ctx: ServiceContext, input: RecordVendorB
         }
         taxByAccount.set(
           taxAccountId,
-          (taxByAccount.get(taxAccountId) ?? money(0)).plus(line.taxAmount),
+          (taxByAccount.get(taxAccountId) ?? money(0)).plus(line.vatAmount),
         );
       }
     }
@@ -319,6 +344,14 @@ export async function recordVendorBill(ctx: ServiceContext, input: RecordVendorB
         description: `Bill ${billNumber} input tax`,
         baseDebit: amount,
         baseCredit: 0,
+      });
+    }
+    if (!whtPayableTotal.isZero() && whtAccounts) {
+      jeLines.push({
+        accountId: whtAccounts.whtPayableId,
+        description: `Bill ${billNumber} WHT`,
+        baseDebit: 0,
+        baseCredit: whtPayableTotal,
       });
     }
     jeLines.push({
@@ -350,6 +383,7 @@ export async function recordVendorBill(ctx: ServiceContext, input: RecordVendorB
         currency: org.baseCurrency,
         subtotal: computed.subtotal.toFixed(4),
         taxTotal: computed.taxTotal.toFixed(4),
+        whtTotal: computed.whtTotal.toFixed(4),
         total: computed.total.toFixed(4),
         amountPaid: "0.0000",
         balanceDue: computed.total.toFixed(4),
@@ -394,7 +428,7 @@ export async function recordVendorBill(ctx: ServiceContext, input: RecordVendorB
     );
 
     return mapBill(created);
-  });
+  }, INTERACTIVE_TX);
 }
 
 export async function sumOpenApForContact(

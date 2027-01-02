@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { AccountDashboardCharts } from "@/components/accounts/account-dashboard-charts";
 import { AccountLedgerTable } from "@/components/accounts/account-ledger-table";
+import { EditAccountClassificationForm } from "@/components/accounts/edit-account-classification-form";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -19,6 +20,7 @@ import type {
 type Props = {
   dashboard: AccountDashboardDto;
   canOpenJournals: boolean;
+  canEdit?: boolean;
 };
 
 function Kpi({
@@ -96,7 +98,11 @@ function CounterpartTable({
   );
 }
 
-export function AccountDashboard({ dashboard, canOpenJournals }: Props) {
+export function AccountDashboard({
+  dashboard,
+  canOpenJournals,
+  canEdit = false,
+}: Props) {
   const { account } = dashboard;
   const dateQuery = `?from=${dashboard.from}&to=${dashboard.to}`;
   const hasChildren = dashboard.children.length > 0;
@@ -171,6 +177,21 @@ export function AccountDashboard({ dashboard, canOpenJournals }: Props) {
           </Badge>
         ) : null}
       </div>
+
+      {canEdit ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>IFRS classification</CardTitle>
+            <CardDescription>
+              Liquidity, cash-flow, and income classes drive the statement of
+              financial position, income statement, and cash flows.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <EditAccountClassificationForm account={account} />
+          </CardContent>
+        </Card>
+      ) : null}
 
       {account.description ? (
         <p className="max-w-3xl text-sm text-muted-foreground">

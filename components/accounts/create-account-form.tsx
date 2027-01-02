@@ -97,6 +97,57 @@ export function CreateAccountForm({ accounts }: { accounts: AccountDto[] }) {
           <input id="subCategory" name="subCategory" className={fieldClassName} />
         </div>
         <div className="space-y-2">
+          <Label htmlFor="liquidityClass">Current / non-current</Label>
+          <select
+            id="liquidityClass"
+            name="liquidityClass"
+            className={fieldClassName}
+            defaultValue={
+              category === "ASSET" || category === "LIABILITY"
+                ? "CURRENT"
+                : "NOT_APPLICABLE"
+            }
+            key={`liq-${category}`}
+          >
+            <option value="CURRENT">Current</option>
+            <option value="NON_CURRENT">Non-current</option>
+            <option value="NOT_APPLICABLE">Not applicable</option>
+          </select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="cashFlowClass">Cash flow class</Label>
+          <select
+            id="cashFlowClass"
+            name="cashFlowClass"
+            className={fieldClassName}
+            defaultValue="OPERATING"
+          >
+            <option value="CASH_EQUIVALENT">Cash and cash equivalents</option>
+            <option value="OPERATING">Operating</option>
+            <option value="INVESTING">Investing</option>
+            <option value="FINANCING">Financing</option>
+            <option value="NON_CASH">Non-cash</option>
+          </select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="incomeClass">Income statement class</Label>
+          <select
+            id="incomeClass"
+            name="incomeClass"
+            className={fieldClassName}
+            defaultValue=""
+          >
+            <option value="">—</option>
+            <option value="REVENUE">Revenue</option>
+            <option value="OTHER_INCOME">Other income</option>
+            <option value="COST_OF_SALES">Cost of sales</option>
+            <option value="OPERATING_EXPENSE">Operating expense</option>
+            <option value="FINANCE_COST">Finance cost</option>
+            <option value="TAX_EXPENSE">Income tax expense</option>
+            <option value="OTHER_EXPENSE">Other expense</option>
+          </select>
+        </div>
+        <div className="space-y-2">
           <Label htmlFor="description">Description</Label>
           <input id="description" name="description" className={fieldClassName} />
         </div>

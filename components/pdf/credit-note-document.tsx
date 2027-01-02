@@ -11,6 +11,7 @@ export type CreditNotePdfData = {
   invoiceNumber: string | null;
   subtotal: string;
   taxTotal: string;
+  whtTotal: string;
   total: string;
   reason: string | null;
 };
@@ -44,8 +45,12 @@ export function CreditNoteDocument({ data }: { data: CreditNotePdfData }) {
             <Text>{data.subtotal}</Text>
           </View>
           <View style={styles.row}>
-            <Text>Tax</Text>
+            <Text>VAT</Text>
             <Text>{data.taxTotal}</Text>
+          </View>
+          <View style={styles.row}>
+            <Text>WHT</Text>
+            <Text>{data.whtTotal}</Text>
           </View>
           <View style={styles.row}>
             <Text style={{ fontWeight: 700 }}>Total credit</Text>

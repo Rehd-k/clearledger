@@ -19,8 +19,8 @@ export function DemoSeedForm() {
   return (
     <form action={action} className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        Seeds STANDARD_SME CoA (if empty), demo VAT, customer/vendor, catalog
-        item, opening/rent journals, and a sample invoice via existing services.
+        Seeds STANDARD_SME CoA (if empty), VAT and WHT examples, PPE and
+        depreciation, owner drawings, and sample AR/AP documents.
       </p>
       <Button type="submit" disabled={pending}>
         {pending ? "Seeding…" : "Seed demo company"}

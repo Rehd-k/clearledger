@@ -2,6 +2,7 @@ import "server-only";
 
 import type { ServiceContext } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { INTERACTIVE_TX } from "@/lib/db/tx";
 import type { ArDocumentStatus } from "@/lib/generated/prisma/enums";
 import {
   documentStatusFromBalances,
@@ -29,6 +30,7 @@ export type CreditNoteDto = {
   currency: string;
   subtotal: string;
   taxTotal: string;
+  whtTotal: string;
   total: string;
   journalEntryId: string | null;
   journalEntryNumber: string | null;
@@ -60,6 +62,7 @@ function mapCn(row: {
   currency: string;
   subtotal: { toString(): string };
   taxTotal: { toString(): string };
+  whtTotal: { toString(): string };
   total: { toString(): string };
   journalEntryId: string | null;
   reason: string | null;
@@ -80,6 +83,7 @@ function mapCn(row: {
     currency: row.currency,
     subtotal: formatMoney(row.subtotal.toString(), 4),
     taxTotal: formatMoney(row.taxTotal.toString(), 4),
+    whtTotal: formatMoney(row.whtTotal.toString(), 4),
     total: formatMoney(row.total.toString(), 4),
     journalEntryId: row.journalEntryId,
     journalEntryNumber: row.journalEntry?.entryNumber ?? null,
@@ -142,7 +146,11 @@ export async function issueCreditNote(ctx: ServiceContext, input: IssueCreditNot
     const invoiceTotal = money(invoice.total.toString());
     const ratio = creditTotal.div(invoiceTotal);
     const creditSubtotal = money(invoice.subtotal.toString()).times(ratio).toDecimalPlaces(4);
-    const creditTax = creditTotal.minus(creditSubtotal);
+    const invoiceVat = money(invoice.taxTotal.toString());
+    const creditTax = invoiceVat.times(ratio).toDecimalPlaces(4);
+    const creditWht = money(invoice.whtTotal.toString())
+      .times(ratio)
+      .toDecimalPlaces(4);
 
     const creditNoteNumber = await allocateDocumentNumber(
       ctx.organizationId,
@@ -163,7 +171,7 @@ export async function issueCreditNote(ctx: ServiceContext, input: IssueCreditNot
         (revenueByAccount.get(line.incomeAccountId) ?? money(0)).plus(lineShare),
       );
       const lineTaxShare = money(line.taxAmount.toString()).times(ratio).toDecimalPlaces(4);
-      if (!lineTaxShare.isZero()) {
+      if (!lineTaxShare.isZero() && line.taxRate?.taxType !== "WHT") {
         const taxAccountId = line.taxRate?.payableAccountId;
         if (!taxAccountId) {
           throw new Error("TAX_PAYABLE_MISSING");
@@ -242,6 +250,7 @@ export async function issueCreditNote(ctx: ServiceContext, input: IssueCreditNot
         currency: invoice.currency,
         subtotal: creditSubtotal.toFixed(4),
         taxTotal: creditTax.toFixed(4),
+        whtTotal: creditWht.toFixed(4),
         total: creditTotal.toFixed(4),
         arAccountId: invoice.arAccountId,
         journalEntryId: journal.id,
@@ -268,5 +277,5 @@ export async function issueCreditNote(ctx: ServiceContext, input: IssueCreditNot
     );
 
     return mapCn(created);
-  });
+  }, INTERACTIVE_TX);
 }

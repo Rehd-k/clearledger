@@ -57,6 +57,14 @@ export function InvoicesTable({ invoices }: { invoices: InvoiceDto[] }) {
           header: "Status",
           cell: ({ getValue }) => <Badge variant="secondary">{getValue()}</Badge>,
         }),
+        columnHelper.accessor("taxTotal", {
+          header: "VAT",
+          cell: ({ getValue }) => <span className="tabular-nums">{getValue()}</span>,
+        }),
+        columnHelper.accessor("whtTotal", {
+          header: "WHT",
+          cell: ({ getValue }) => <span className="tabular-nums">{getValue()}</span>,
+        }),
         columnHelper.accessor("total", {
           header: "Total",
           cell: ({ getValue }) => <span className="tabular-nums">{getValue()}</span>,

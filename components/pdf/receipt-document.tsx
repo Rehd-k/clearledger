@@ -9,6 +9,7 @@ export type ReceiptPdfData = {
   contactName: string;
   contactCode: string;
   amount: string;
+  whtAmount: string;
   bankAccount: string;
   reference: string | null;
   allocations: Array<{ label: string; amount: string }>;
@@ -36,7 +37,10 @@ export function ReceiptDocument({ data }: { data: ReceiptPdfData }) {
             Received from: {data.contactCode} · {data.contactName}
           </Text>
           <Text>
-            Amount: {data.currency} {data.amount}
+            Cash received: {data.currency} {data.amount}
+          </Text>
+          <Text>
+            WHT withheld: {data.currency} {data.whtAmount}
           </Text>
           <Text>Deposited to: {data.bankAccount}</Text>
           {data.reference ? <Text>Reference: {data.reference}</Text> : null}

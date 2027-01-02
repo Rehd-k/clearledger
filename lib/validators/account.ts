@@ -12,6 +12,30 @@ export const accountCategorySchema = z.enum([
 
 export const normalBalanceSchema = z.enum(["DEBIT", "CREDIT"]);
 
+export const liquidityClassSchema = z.enum([
+  "CURRENT",
+  "NON_CURRENT",
+  "NOT_APPLICABLE",
+]);
+
+export const cashFlowClassSchema = z.enum([
+  "CASH_EQUIVALENT",
+  "OPERATING",
+  "INVESTING",
+  "FINANCING",
+  "NON_CASH",
+]);
+
+export const incomeClassSchema = z.enum([
+  "REVENUE",
+  "OTHER_INCOME",
+  "COST_OF_SALES",
+  "OPERATING_EXPENSE",
+  "FINANCE_COST",
+  "TAX_EXPENSE",
+  "OTHER_EXPENSE",
+]);
+
 export const createAccountSchema = z.object({
   code: z
     .string()
@@ -26,6 +50,9 @@ export const createAccountSchema = z.object({
   normalBalance: normalBalanceSchema,
   parentId: z.string().min(1).optional().nullable(),
   allowDirectPosting: z.coerce.boolean().optional(),
+  liquidityClass: liquidityClassSchema.optional(),
+  cashFlowClass: cashFlowClassSchema.optional(),
+  incomeClass: incomeClassSchema.optional().nullable(),
 });
 
 export const updateAccountSchema = z.object({
@@ -34,6 +61,9 @@ export const updateAccountSchema = z.object({
   description: z.string().trim().max(500).optional().nullable(),
   subCategory: z.string().trim().max(80).optional().nullable(),
   allowDirectPosting: z.coerce.boolean().optional(),
+  liquidityClass: liquidityClassSchema.optional(),
+  cashFlowClass: cashFlowClassSchema.optional(),
+  incomeClass: incomeClassSchema.optional().nullable(),
 });
 
 export const reparentAccountSchema = z.object({

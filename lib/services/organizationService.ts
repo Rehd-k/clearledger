@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/db/prisma";
+import { INTERACTIVE_TX } from "@/lib/db/tx";
 import { auditService } from "@/lib/services/auditService";
 import { hashPassword } from "@/lib/auth/password";
 import { ensureSystemRoles, getSystemRole } from "@/lib/services/roleService";
@@ -69,7 +70,7 @@ export async function registerWithOrganization(input: RegisterInput) {
     );
 
     return { user, organization, role, membership };
-  });
+  }, INTERACTIVE_TX);
 }
 
 export async function getActiveMembershipForUser(userId: string) {

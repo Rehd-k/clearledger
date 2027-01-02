@@ -20,8 +20,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ClearLedger",
-  description: "Multi-tenant double-entry accounting platform",
+  title: {
+    default: "ClearLedger",
+    template: "%s · ClearLedger",
+  },
+  description:
+    "Multi-tenant double-entry accounting for growing businesses — canvas, tables, and books that stay in balance.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

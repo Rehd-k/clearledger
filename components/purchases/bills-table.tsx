@@ -39,7 +39,16 @@ export function BillsTable({ bills }: { bills: VendorBillDto[] }) {
       columnHelper.columns([
         columnHelper.accessor("billNumber", {
           header: "Number",
-          cell: ({ getValue }) => <span className="font-medium">{getValue()}</span>,
+          cell: ({ row }) => (
+            <a
+              className="font-medium underline-offset-2 hover:underline"
+              href={`/api/pdf/bill/${row.original.id}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {row.original.billNumber}
+            </a>
+          ),
         }),
         columnHelper.accessor("contactName", { header: "Vendor" }),
         columnHelper.accessor("billDate", { header: "Bill date" }),
@@ -48,8 +57,16 @@ export function BillsTable({ bills }: { bills: VendorBillDto[] }) {
           header: "Status",
           cell: ({ getValue }) => <Badge variant="secondary">{getValue()}</Badge>,
         }),
+        columnHelper.accessor("taxTotal", {
+          header: "VAT",
+          cell: ({ getValue }) => <span className="tabular-nums">{getValue()}</span>,
+        }),
+        columnHelper.accessor("whtTotal", {
+          header: "WHT",
+          cell: ({ getValue }) => <span className="tabular-nums">{getValue()}</span>,
+        }),
         columnHelper.accessor("total", {
-          header: "Total",
+          header: "Payable",
           cell: ({ getValue }) => <span className="tabular-nums">{getValue()}</span>,
         }),
         columnHelper.accessor("balanceDue", {
